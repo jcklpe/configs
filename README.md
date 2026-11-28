@@ -37,6 +37,15 @@ brew install Ducksss/tap/codex-profile
 
 For the menu bar companion, follow the [upstream macOS build guide](https://github.com/Ducksss/codex-profiles/blob/v1.4.0/macos/README.md#build-locally). Build it with `make menu-app` from the release source and move `build/macos/Codex Profiles.app` to Applications. Open **Codex Profiles** from Spotlight to show the picker. Its gear menu can enable **⌃⌥⌘P** for quick access.
 
+#### If the build reports `Invalid Iconset`
+If `iconutil` rejects `AppIcon.iconset` when building `v1.4.0`, replace the `iconutil -c icns` line in `scripts/macos/build-menu-app.sh` in your temporary Codex Profiles source checkout with this line:
+
+```sh
+/usr/bin/sips -s format icns "$ROOT_DIR/macos/CodexProfilesMenu/Previews/app-icon.png" --out "$CONTENTS_DIR/Resources/AppIcon.icns"
+```
+
+Run `make menu-app` again. This uses the release’s bundled preview image for the Finder app icon. The menu bar icon is drawn separately by the app.
+
 ## OS-Specific Features
 **macOS:**
 - Homebrew installed to `/opt/homebrew` (Apple Silicon)
