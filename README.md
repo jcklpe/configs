@@ -27,6 +27,16 @@ The current `lovelace-homelab` branch contains opt-in Tabby/Quake/Nix experiment
 
 All install scripts are **idempotent** - safe to run multiple times.
 
+## Optional macOS setup
+### Codex Profiles
+To launch terminal or ChatGPT desktop sessions with named profiles, install the CLI from Ducksss’s Homebrew tap:
+
+```sh
+brew install Ducksss/tap/codex-profile
+```
+
+For the menu bar companion, follow the [upstream macOS build guide](https://github.com/Ducksss/codex-profiles/blob/v1.4.0/macos/README.md#build-locally). Build it with `make menu-app` from the release source and move `build/macos/Codex Profiles.app` to Applications. Open **Codex Profiles** from Spotlight to show the picker. Its gear menu can enable **⌃⌥⌘P** for quick access.
+
 ## OS-Specific Features
 **macOS:**
 - Homebrew installed to `/opt/homebrew` (Apple Silicon)

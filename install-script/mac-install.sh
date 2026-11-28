@@ -50,3 +50,4 @@ source ${CONFIGS}/install-script/functions/git-config.sh
 source "${CONFIGS}/install-script/functions/agent-hands-setup.sh"
 
 echo "✓ Mac installation complete!"
+printf '\nOptional Codex Profiles setup is documented in %s/README.md#codex-profiles\n' "$CONFIGS"
