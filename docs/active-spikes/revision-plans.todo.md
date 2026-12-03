@@ -18,3 +18,6 @@ Applied a corrected six-edit synthetic plan to an authorized disposable native d
 
 ## Ongoing review live check, December 3
 Applied one replacement in a clean paragraph before five paragraphs carrying existing suggestions. Existing suggested paragraph text, styles and IDs survived exactly despite shifted native indices. Both new-suggestion projections and document/named styles matched; deletion-first inline order was verified. An overlapping edit was refused before writing. Comment-thread history was omitted from the read response and is not claimed verified. Temporary fixtures were cleaned after independent readback; no human manuscript was used.
+
+## Content and move scope, December 3
+Updated revise-document to limit revision tracking to Markdown-representable content/structure and handle typography/layout separately. Move review identifies both ends with paired comments; rewritten moves use separate relocation and wording passes without auto-acceptance. Historical uncertain matches require a local comparison and explicit uncertainty. The shared comparison algorithm is unchanged.

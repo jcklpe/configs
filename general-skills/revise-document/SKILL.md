@@ -8,7 +8,7 @@ Use the selected editor’s native review surface. Automated fidelity checks and
 ## Scope and ownership
 Follow the author's request and the project's adopted authorship, evidence, privacy, and history rules. Never silently rewrite, rephrase, or regenerate text. Make changes within the requested scope and expose them through the agreed review method. This procedure does not authorize broader rewriting or external writes. Review-only requests produce findings or proposed wording; authorized drafting may produce new prose. Displaying the manuscript means reading the current authoritative artifact, not generating a substitute.
 
-Use the project's existing writing-quality and discussion procedures. Do not introduce another generic writing-partner mode. Academic source development, project setup, and publishing are separate tasks. The comparison utility here is portable and offline. Editor adapters own their native operations, authentication, and formatting.
+Use the project's existing writing-quality and discussion procedures. Do not introduce another generic writing-partner mode. Academic source development, project setup, and publishing are separate tasks. The comparison utility here is portable and offline. Editor adapters own their native operations and authentication. This revision process tracks Markdown-representable content and structure, not font, size, spacing or page-layout changes. Handle requested typography/layout work separately while preserving existing formatting during prose edits.
 
 ## Establish the revision
 1. Identify the authoritative document and exact baseline, requested passages, protected wording, and desired result. Read the current artifact and relevant comments. Do not replace a live document from an older local copy.
@@ -28,6 +28,8 @@ Edit the smallest relevant span. Preserve unrequested wording, citations, images
 Offer reasons for disagreement without silently substituting the agent's argument. Apply the author's decisions within the authorized scope. If a request is ambiguous in a way that changes meaning, continue independent work and ask about that passage.
 
 Prepare the target from the baseline by edits, not whole-document regeneration. Paragraph moves are moves; record their source and destination. Keep source wording intact when the author requests it.
+
+When the host represents a move as a deletion/insertion pair, identify both locations with matching comments such as “Moved unchanged to [section]” and “Moved unchanged from [section]”, using a short distinctive excerpt if necessary. Explain that the paired operations belong together; do not claim the host enforces linked acceptance. Keep a moved passage's wording intact for this review. If relocation and rewriting are both requested, propose the move first and wording changes at the destination after that review is settled. Do not accept suggestions on the author's behalf to stage the second pass. When comparing existing versions, use known edit history to identify rewritten moves; similarity alone is a tentative match to discuss, not proof. Provide the source/destination and a local wording comparison so the author need not reconstruct that relationship unaided.
 
 ## Comparison utility
 Python 3, standard library only. Run from this skill's directory or resolve its installed path. Commands write only to stdout and never modify the manuscript:
