@@ -4,6 +4,8 @@ Reusable procedures that are available independently of a project's operating pa
 | Skill | Purpose | Installation state |
 | --- | --- | --- |
 | [track-changes](track-changes/SKILL.md) | Review Markdown using the locally adapted Obsidian Track Changes workflow. | Existing Codex/Claude access retained; upstream provenance travels with the folder. |
+| [revise-document](revise-document/SKILL.md) | Candidate platform-independent revision procedure and offline comparison utility. | Not installed; synthetic checks pass, human review pending. |
+| [use-critic-markup](use-critic-markup/SKILL.md) | Candidate syntax adapter split from track-changes. | Not installed; retains upstream license and provenance. |
 | [write-skills](write-skills/SKILL.md) | Author and revise scoped, portable skills. | Existing Codex/Claude access retained. |
 | [update-derived-skills](update-derived-skills/SKILL.md) | Reconcile an upstream-derived skill while preserving intentional adaptations. | Available by reading this skill; not added to the default global installation list. |
 | [log-kaizen](log-kaizen/SKILL.md) | Capture private incidents and immediate evidence. | Replaces the capture portion of the existing global Kaizen installation. |
