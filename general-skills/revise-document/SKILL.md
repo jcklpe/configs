@@ -3,7 +3,7 @@ name: revise-document
 description: "Revise an existing document within an agreed scope, capture author annotations, establish a baseline, and present readable contextual changes. Use for addressing comments, comparing revisions, or preparing tracked suggestions across editors."
 ---
 # Revise Document
-Candidate workflow: offline fixtures are tested; live adapter and human readability checks remain separate. This skill is not yet installed in client discovery.
+Use the selected editor’s native review surface. Automated fidelity checks and human readability checks are separate obligations.
 
 ## Scope and ownership
 Follow the author's request and the project's adopted authorship, evidence, privacy, and history rules. Never silently rewrite, rephrase, or regenerate text. Make changes within the requested scope and expose them through the agreed review method. This procedure does not authorize broader rewriting or external writes. Review-only requests produce findings or proposed wording; authorized drafting may produce new prose. Displaying the manuscript means reading the current authoritative artifact, not generating a substitute.
@@ -13,9 +13,14 @@ Use the project's existing writing-quality and discussion procedures. Do not int
 ## Establish the revision
 1. Identify the authoritative document and exact baseline, requested passages, protected wording, and desired result. Read the current artifact and relevant comments. Do not replace a live document from an older local copy.
 2. Honor the selected review surface: native suggestions/comments, CriticMarkup, contextual comparison in chat, or an explicitly requested clean revision. Do not substitute a separate historical-review document for suggestions in the manuscript.
-3. Capture actual author annotations before editing. Retain the selected passage, exact instruction, attributed speaker, source/location, and baseline identity. For chat captures, label the provenance as copied from chat. Do not fabricate a user action in an editor. Opaque annotation IDs are supplementary.
+3. Capture actual author annotations before editing. Retain the selected passage, exact instruction, attributed speaker, source/location, and baseline identity. For Markdown chat captures, use the [capture syntax owned by use-critic-markup](../use-critic-markup/SKILL.md#capture-chat-annotations). Do not fabricate a user action in an editor. Opaque annotation IDs are supplementary.
 4. Preserve this annotated state through the project's authorized history/checkpoint mechanism before resolving or removing comments. Keep one maintained annotation record or use the native record when it is recoverable; do not create parallel ledgers by default. Discussion alone does not authorize saving unrelated content.
 5. Classify instructions as accepted changes, questions, tentative alternatives, or explicit decisions to retain text. An unanswered agent suggestion is not accepted. “Done” requires checking the actual text. Preserve rejected suggestions and reasoning in the record before clearing visible clutter.
+
+## Preserve the review conversation
+For Markdown, capture annotations in the working document and checkpoint that annotated state before edits. Append actual replies and decisions with their real speakers. Checkpoint the completed discussion before clearing visible threads, then commit the revision separately. Verify the retained revision can recover the selected words, request, replies and decision. Do not invent human approval or turn an inferred decision into a quoted reply.
+
+For native Google Docs work, use its comments, suggestions and document history as the review record. The author may comment directly there; chat annotations are optional, not a required second channel. Do not require a Markdown mirror, Git ledger or export of every conversation. Before resolving a native thread, confirm its decision and recoverability through the available native tools. If a needed thread cannot be retrieved, leave it unresolved or establish a preservation method with the author. Do not claim access to version history merely because the UI provides it.
 
 ## Make bounded changes
 Edit the smallest relevant span. Preserve unrequested wording, citations, images, and structure. Distinguish facts from editorial preferences; conceptual concerns may be tentative and should be labeled. Verify facts, quotations, or attributions affected by the edit rather than guessing. An unresolved factual issue is not permission to rewrite unrelated argument.

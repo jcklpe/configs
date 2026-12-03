@@ -22,9 +22,10 @@ preserve = [
 adaptations = [
   "Use the use-critic-markup name and adapter-only scope; retain syntax, source attribution, and maintenance routing.",
   "Use Codex in examples while allowing each reviewer to choose a consistent model name.",
-  "Attribute the highlight in the anchoring example, consistent with the requirement to attribute every agent-created mark.",
+  "Keep anchor-only highlights unprefixed; attribute the associated comment to its actual speaker.",
   "State explicitly that even one newline separates threads, matching parser behavior.",
-  "Retain local heading, paragraph, and example formatting without changing review-only behavior.",
+  "Capture human chat annotations with an unprefixed highlight and an attributed dated comment carrying source=chat annotation.",
+  "Retain local heading, paragraph, and example formatting while keeping editorial procedure with revise-document.",
 ]
 
 [verification]
@@ -34,6 +35,6 @@ checks = "Synthetic temporary examples passed against the upstream parser and so
 limits = "The installed plugin manifest was inspected; the plugin was not upgraded and its live Obsidian panel was not exercised. Human documents and project-local skill copies were not modified."
 
 [split]
-state = "candidate"
+state = "adopted"
 revision_owner = "revise-document"
 notes = "Reply decisions and review-surface selection moved to the revision procedure. Captured human annotations retain provenance. No new upstream parser or live-host verification claimed."

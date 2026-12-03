@@ -3,12 +3,12 @@ name: use-critic-markup
 description: "Read and write attributed CriticMarkup using the Obsidian Track Changes dialect, including anchors, threads, suggestions, and human-authored marks. Use after selecting Markdown as the review surface."
 ---
 # Use CriticMarkup
-Candidate split from track-changes; not installed in client discovery yet. Follow project-local syntax guidance when present. The revision procedure owns scope, baseline capture, decision handling, and review-surface selection; this adapter owns markup mechanics. Retain existing syntax rather than migrating human documents.
+Follow project-local syntax guidance when present. The revision procedure owns scope, baseline capture, decision handling, and review-surface selection; this adapter owns markup mechanics. Retain existing syntax rather than migrating human documents.
 
 ## How To Insert Annotations
 Use the review surface and scope selected by the revision procedure. This adapter describes the Obsidian Track Changes dialect; metadata prefixes and the sixth mark are extensions whose support in other hosts must be checked.
 
-Five forms, always carrying your `author="..."` prefix:
+Five forms. Attribute authored comments and edits; a highlight used only as a comment anchor needs no duplicate attribution:
 
 - `{author="Codex">>text<<}` — comment
 - `{author="Codex"++text++}` — propose adding
@@ -23,7 +23,7 @@ Guidance:
 - Don't modify the surrounding text. Insert markup only.
 - Use comments for findings and questions, and suggestions for proposed wording when that is the agreed review method. Keep coherent edit ranges supplied by the revision procedure; attach a rationale when useful without replacing the suggestion with an unexplained highlight.
 - Use `==` sparingly, only when you can't form a useful comment. A bare suggestion or highlight without rationale is noise.
-- To point a comment at an exact span, put an attributed highlight **directly** before it: `{author="Codex"==the span==}{author="Codex">>why<<}`, with nothing between them but spaces. The panel folds the pair into a single card that quotes the span, so the anchoring costs the user no extra review entry. Any gap, such as prose or a newline, splits them back into two cards.
+- To point a comment at an exact span, put an anchor highlight **directly** before it: `{==the span==}{author="Codex">>why<<}`, with nothing between them but spaces. The panel folds the pair into a single card that quotes the span, so the anchoring costs the user no extra review entry. Any gap, such as prose or a newline, splits them back into two cards.
 - To give a suggestion its rationale, put the comment **directly** after it: `{author="Codex"~~old~>new~~}{author="Codex">>why<<}`. The panel shows the comment inside the suggestion's card, and accepting or rejecting the suggestion **deletes the comment with it**. So don't put anything the user must keep there; anything meant to outlive the decision goes in a separate comment after some prose or on its own line.
 
 ### AI-Added Text (`{=+ ... +=}`) Is Not A Review Mark
@@ -32,7 +32,7 @@ A sixth mark, `{author="Codex"=+inserted text+=}`, flags prose **you inserted** 
 It exists for explicitly authorized co-writing or drafting. Do not use it as a replacement for a reviewable suggestion. Never silently rewrite, rephrase, or regenerate text. Make changes within the requested scope and expose them through the agreed review method. The `author=` and `date=` prefix works on it exactly like the other marks.
 
 ## Attribution Prefix
-Put `author="<your model name>"` on **every** mark you create, and keep one name (`Codex`, `Claude`, `GPT`, `Gemini`, etc.) throughout a document.
+Put a consistent reviewer name on agent-authored comments and edit suggestions. Captured human annotations carry the human’s name. An anchor-only highlight may omit author and date; the adjacent comment owns them.
 
 The prefix is one or more `key="value"` pairs placed **between the outer `{` and the sigil** (`++`, `--`, `~~`, `>>`, `==`, `=+`):
 
@@ -53,10 +53,23 @@ The prefix is one or more `key="value"` pairs placed **between the outer `{` and
 
 Recognized keys:
 
-- **`author`** — your model name. Set it on every mark.
-- **`date`** — `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`. Optional and display-only. You usually don't know the real date, so omit it rather than guess. If you do emit a time, prefer `Z` over a numeric offset such as `+02:00`.
+- **`author`** — the actual speaker or proposer. Do not attribute captured human words to the agent.
+- **`date`** — `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`. Optional and display-only. Use a known source date. If only the capture date is known, explain that distinction in the document rather than presenting it as the source timestamp. If you do emit a time, prefer `Z` over a numeric offset such as `+02:00`.
 
 The prefix sits **outside** the payload delimiters, so accept, reject, and finalize strip it automatically and it never leaks into published output. Never put attribution inside the payload: not `{++Codex: text++}`, not `{>>Codex: text<<}`. It belongs in the prefix.
+
+## Capture chat annotations
+This section owns the capture syntax; revision procedures reference it rather than maintaining another grammar.
+
+```md
+{==Selected passage.==}{author="Writer" date="2026-12-03" source="chat annotation">>Exact words of the annotation.<<}
+```
+
+Use the actual human’s name and known date. The selection is an unprefixed highlight; author/date/source belong only to the comment. `source="chat annotation"` distinguishes a captured chat annotation from a comment entered directly in the document. The source application need not be recorded. Preserve the speaker’s words exactly; agent replies use the agent’s own author attribute. Keep replies adjacent on the same source line so they form one thread.
+
+The installed dialect can parse extra metadata attributes, but its review panel displays author/date rather than arbitrary metadata. The source attribute remains in Markdown for historical interpretation; do not promise a visible badge. Capture date and original annotation date must not be confused. Omit an unknown original date or explain capture dating plainly when used.
+
+Capture in the same document, at the selected passage. Do not add a second ledger or HTML provenance envelope by default. The revision checkpoint normally identifies the baseline. If the quote differs from current text, locate the actual source and resolve the anchor instead of attaching it to similar wording. Preserve exact payloads containing delimiter-like text through an explicitly supported representation; do not silently escape or truncate the author’s words to make markup parse.
 
 ## Replies And Threads
 Effective author resolves: `author="..."` -> host's configured local-author name -> `You`.
