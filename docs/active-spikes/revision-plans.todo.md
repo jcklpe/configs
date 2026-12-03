@@ -11,7 +11,10 @@ The disposable native suggestion presentation and deletion-first order were appr
 ## Verification and remaining checks
 The shared comparison suite passes 13 tests, including a temporary Git annotation lifecycle: capture, discussion, revision, and recovery after clearing visible comments. The Docs suite passes 64 tests, including protection of existing suggested paragraphs while allowing edits in separate clean paragraphs. Existing suggested paragraph contents, styles and IDs are compared after dispatch; native comment-thread history is not independently verified by this operation.
 
-Human QA remaining: discovery in a fresh client session, live Obsidian rendering of captured annotations, and a disposable live Docs test with unrelated pending suggestions. Do not use a deadline-sensitive manuscript as the test fixture. Expanded move/structured-document support remains demand-driven.
+Obsidian annotation display is human-approved. Fresh-session discovery is deferred by the user; investigate any actual discovery failure separately. The ongoing-review disposable test passed as recorded below. Expanded move/structured-document support remains demand-driven.
 
 ## Disposable-host test
 Applied a corrected six-edit synthetic plan to an authorized disposable native document. Six suggestions persisted and both text projections matched. Pre-dispatch comparison review exposed newline-boundary and positional-pairing defects; the shared utility now has explicit native-lines mode and two additional regressions (12 tests pass). No faulty plan was dispatched. Browser sign-in prevented visual inspection; human readability and formatting remain pending. Private target/recovery pointers stay in the consumer spike.
+
+## Ongoing review live check, December 3
+Applied one replacement in a clean paragraph before five paragraphs carrying existing suggestions. Existing suggested paragraph text, styles and IDs survived exactly despite shifted native indices. Both new-suggestion projections and document/named styles matched; deletion-first inline order was verified. An overlapping edit was refused before writing. Comment-thread history was omitted from the read response and is not claimed verified. Temporary fixtures were cleaned after independent readback; no human manuscript was used.
