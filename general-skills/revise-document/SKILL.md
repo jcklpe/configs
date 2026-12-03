@@ -35,6 +35,8 @@ python3 scripts/revision.py critic /temporary/revision-plan.json --author Review
 
 The version-1 JSON plan contains exact source/target text and SHA-256 hashes, Unicode-code-point offsets, nonoverlapping edits with preimages, and advisory exact paragraph moves. It is private document content: do not commit it to a public tools repository. Keep temporary output outside the project and remove it after verified completion unless recovery or pending review still depends on it.
 
+For native text where each newline ends a paragraph, add `--paragraph-mode native-lines` to `compare`. The default `blank-lines` mode follows Markdown paragraph separation; do not infer native paragraph boundaries from that default.
+
 The utility aligns paragraphs, then words and punctuation within changed blocks. It groups short incidental matches into phrases while retaining substantial common spans. Exact unique paragraph moves are reported when represented as deletion/insertion; it does not recognize every move, rewritten move, list, table, or rich-text structure. It is a starting plan, not a substitute for editorial judgment.
 
 Inspect the plan in context before applying it. Keep words whole; avoid isolated-character substitutions. Preserve meaningful matching interior phrases. Separate headings from surrounding prose. A large changed span warrants inspecting the alignment, not assuming the paragraph was rewritten. Manual regrouping may change edit boundaries but must preserve exact endpoint validation; do not group merely to reduce suggestion count. If the heuristic fragments a rewritten sentence into noise, choose coherent clause ranges and validate again.

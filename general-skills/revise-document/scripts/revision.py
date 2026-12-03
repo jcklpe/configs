@@ -69,10 +69,13 @@ def phrase_edits(source, target):
     return edits
 
 
-def compare(source, target):
+def compare(source, target, paragraph_mode="blank-lines"):
+    if paragraph_mode not in ("blank-lines", "native-lines"):
+        raise ValueError("Unknown paragraph mode")
     # Align complete paragraphs first; matching paragraphs must not be diffed against their neighbors.
     def chunks(text):
-        return list(re.finditer(r'.+?(?:\n\n+|\Z)', text, re.S))
+        pattern = r'[^\n]*\n|[^\n]+$' if paragraph_mode == 'native-lines' else r'.+?(?:\n\n+|\Z)'
+        return list(re.finditer(pattern, text, re.S))
     a, b = chunks(source), chunks(target)
     av, bv = [m.group() for m in a], [m.group() for m in b]
     edits = []
@@ -83,14 +86,15 @@ def compare(source, target):
         end = a[j-1].end() if j > i else start
         new = ''.join(bv[k:l])
         if tag == 'replace':
-            pairs = [(a[x].start(), av[x], bv[k+x-i]) for x in range(i,j)] if j-i == l-k else [(start, source[start:end], new)]
+            # Equal block counts do not imply corresponding paragraphs: a heading deletion or move can shift every pair.
+            pairs = [(start, source[start:end], new)]
             for offset, old, replacement in pairs:
                 edits.extend(dict(op, start=op['start']+offset, end=op['end']+offset) for op in phrase_edits(old,replacement))
         else:
             edits.append(dict(start=start,end=end,old=source[start:end],new=new))
     # Exact unique paragraph moves are advisory links. They do not alter the edit plan or claim fuzzy move detection.
     def blocks(text):
-        return [(m.start(), m.group()) for m in re.finditer(r'[^\n]+(?:\n(?!\n)[^\n]+)*', text)]
+        return [(m.start(), m.group().rstrip('\n')) for m in chunks(text) if m.group().rstrip('\n')]
     before, after = blocks(source), blocks(target)
     moves = []
     for pos, text in before:
@@ -129,12 +133,12 @@ def read_exact(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='command', required=True)
-    p = subs.add_parser('compare');p.add_argument('source');p.add_argument('target')
+    p = subs.add_parser('compare');p.add_argument('source');p.add_argument('target');p.add_argument('--paragraph-mode', choices=['blank-lines','native-lines'], default='blank-lines')
     p = subs.add_parser('check');p.add_argument('plan');p.add_argument('source')
     p = subs.add_parser('critic');p.add_argument('plan');p.add_argument('--author', required=True)
     args = parser.parse_args()
     if args.command == 'compare':
-        print(json.dumps(compare(read_exact(args.source), read_exact(args.target)), ensure_ascii=False, indent=2))
+        print(json.dumps(compare(read_exact(args.source), read_exact(args.target), args.paragraph_mode), ensure_ascii=False, indent=2))
     else:
         plan = json.loads(Path(args.plan).read_text())
         if args.command == 'check':

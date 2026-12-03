@@ -24,6 +24,20 @@ class RevisionTests(unittest.TestCase):
     def test_move(self):
         p=r.compare('Alpha paragraph.\n\nBeta paragraph.\n\nGamma paragraph.', 'Beta paragraph.\n\nAlpha paragraph.\n\nGamma paragraph.')
         self.assertEqual(len(p['moves']),1)
+    def test_native_paragraph_move_separate_from_phrase(self):
+        a='Borrowers return tools after a week.\nKeep this paragraph unchanged.\nRecord what people learned.\nEnd.\n'
+        b='Borrowers return tools within two weeks.\nRecord what people learned.\nKeep this paragraph unchanged.\nEnd.\n'
+        p=r.compare(a,b,paragraph_mode='native-lines')
+        self.assertEqual(len(p['edits']),3)
+        self.assertEqual(p['edits'][0]['old'],'after a week')
+        self.assertEqual(len(p['moves']),1)
+        self.assertTrue(all(not (op['old'] and op['new'] and '\n' in op['old']) for op in p['edits']))
+    def test_heading_deletion_with_shifted_changed_paragraphs(self):
+        a='Heading to remove\nWorkshop shared sentence. Old cost.\nLibrary shared sentence. Old loan.\nStable paragraph.\nMoved paragraph.\nEnd.\n'
+        b='Workshop shared sentence. New cost.\nLibrary shared sentence. New loan.\nMoved paragraph.\nStable paragraph.\nEnd.\n'
+        p=r.compare(a,b,paragraph_mode='native-lines')
+        self.assertTrue(all('shared sentence' not in op['old'] for op in p['edits']))
+        self.assertEqual(len(p['moves']),1)
     def test_human_edit_refused(self):
         p=r.compare('A source.','A revision.')
         with self.assertRaisesRegex(ValueError,'Source changed'):r.validate(p,'A human edit.')
