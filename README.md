@@ -2,7 +2,7 @@
 Portable dotfiles and shell configuration that works across macOS, Linux, and NixOS. Clone once, run anywhere.
 
 ## Canonical and machine branches
-`master` is the canonical branch. Each computer uses its own branch: `morris` for the Mac and `lovelace-homelab` for the homelab. Keep their shared configuration aligned: review computer-local changes upstream into `master`, then bring accepted canonical changes back down to each machine branch. These branches isolate incidental edits and make reconciliation explicit; they are not intended as permanently separate configurations. A branch name does not change the machine's hostname.
+`master` is the canonical branch. Each computer uses its own branch: `morris` for the Mac, `lovelace-homelab` for the homelab and `yvaral` for the Windows PC. Keep their shared configuration aligned: review computer-local changes upstream into `master`, then bring accepted canonical changes back down to each machine branch. These branches isolate incidental edits and make reconciliation explicit; they are not intended as permanently separate configurations. A branch name does not change the machine's hostname.
 
 Keep the existing canonical branch name `master`. Do not rename it or delete/reset machine branches as part of routine reconciliation.
 
