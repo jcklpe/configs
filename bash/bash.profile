@@ -54,3 +54,6 @@ if [[ $- == *i* ]] && command -v zsh &>/dev/null; then
     export SHELL=zsh
     exec zsh -l
 fi
+
+# User-level CLIs such as Antigravity install into ~/.local/bin.
+[ -d "$HOME/.local/bin" ] && export PATH="$HOME/.local/bin:$PATH"

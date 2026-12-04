@@ -75,3 +75,6 @@ source ${CONFIGS}/bash/prompt.bash;
 source ${CONFIGS}/load-shell-modules.sh
 
 alias reload="source ~/.bashrc";
+
+# User-level CLIs such as Antigravity install into ~/.local/bin.
+[ -d "$HOME/.local/bin" ] && export PATH="$HOME/.local/bin:$PATH"
