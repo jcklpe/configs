@@ -101,3 +101,7 @@ fi
 
 # Mark zshrc as loaded (prevents double-loading when sourced from zprofile)
 export ZSHRC_LOADED=1
+
+# User-level CLIs such as Antigravity install into ~/.local/bin.
+[ -d "$HOME/.local/bin" ] && export PATH="$HOME/.local/bin:$PATH"
+[ -d "$HOME/.opencode/bin" ] && export PATH="$HOME/.opencode/bin:$PATH"
