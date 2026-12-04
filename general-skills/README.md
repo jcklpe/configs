@@ -3,14 +3,15 @@ Reusable procedures that are available independently of a project's operating pa
 
 | Skill | Purpose | Installation state |
 | --- | --- | --- |
-| [track-changes](track-changes/SKILL.md) | Review Markdown using the locally adapted Obsidian Track Changes workflow. | Existing Codex/Claude access retained; upstream provenance travels with the folder. |
+| [revise-document](revise-document/SKILL.md) | Platform-independent revision procedure and offline comparison utility. | Installed for Codex/Claude; disposable native review approved. |
+| [use-critic-markup](use-critic-markup/SKILL.md) | CriticMarkup syntax, anchoring and attributed annotation capture. | Installed for Codex/Claude; retains upstream license and provenance. |
 | [write-skills](write-skills/SKILL.md) | Author and revise scoped, portable skills. | Existing Codex/Claude access retained. |
 | [update-derived-skills](update-derived-skills/SKILL.md) | Reconcile an upstream-derived skill while preserving intentional adaptations. | Available by reading this skill; not added to the default global installation list. |
 | [log-kaizen](log-kaizen/SKILL.md) | Capture private incidents and immediate evidence. | Replaces the capture portion of the existing global Kaizen installation. |
 | [improve-agent-workflows](improve-agent-workflows/SKILL.md) | Review evidence, propose improvements, and apply authorized changes. | Replaces the review portion of the existing global Kaizen installation. |
 | [operate-lifeos](operate-lifeos/SKILL.md) | Locate the designated private workspace and follow its current instructions. | Replaces the existing global handoff entry; actual location pointers remain ignored. |
 
-The installer and the existing Codex/Claude review/authoring links point directly here. The temporary `skills/track-changes` and `skills/write-skills` source bridges are removed after checking current callers and repointing the installed links. Their skill names, procedures, and provenance are unchanged. Filesystem resolution is verified; discovery in a fresh client session remains a human QA check.
+The installer links the revision and markup skills directly from here. The retired `track-changes` folder remains a compatibility pointer; its owned client links are removed. Filesystem resolution is verified; discovery in a fresh client session remains a human QA check.
 
 The two Kaizen skills share a private-record data contract, not a required code or skill dependency. Each has a tailored `.env.example` and ignore rules. Existing JSON configuration remains readable during migration; real configuration and incident records are never distributed. The old `skills/kaizen` and `log-skills-feedback` compatibility entries are removed. Vault-local Kaizen procedures retain their own authority; removing a public route does not replace a private workflow.
 

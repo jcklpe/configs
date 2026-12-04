@@ -2,7 +2,7 @@
 Portable dotfiles and shell configuration that works across macOS, Linux, and NixOS. Clone once, run anywhere.
 
 ## Canonical and machine branches
-`master` is the canonical branch. Each computer uses its own branch: `morris` for the Mac and `lovelace-homelab` for the homelab. Keep their shared configuration aligned: review computer-local changes upstream into `master`, then bring accepted canonical changes back down to each machine branch. These branches isolate incidental edits and make reconciliation explicit; they are not intended as permanently separate configurations. A branch name does not change the machine's hostname.
+`master` is the canonical branch. Each computer uses its own branch: `morris` for the Mac, `lovelace-homelab` for the homelab and `yvaral` for the Windows PC. Keep their shared configuration aligned: review computer-local changes upstream into `master`, then bring accepted canonical changes back down to each machine branch. These branches isolate incidental edits and make reconciliation explicit; they are not intended as permanently separate configurations. A branch name does not change the machine's hostname.
 
 Keep the existing canonical branch name `master`. Do not rename it or delete/reset machine branches as part of routine reconciliation.
 
@@ -26,6 +26,25 @@ The current `lovelace-homelab` branch contains opt-in Tabby/Quake/Nix experiment
 - **Symlinked configs:** .zshrc, .bashrc, .gitignore_global, etc.
 
 All install scripts are **idempotent** - safe to run multiple times.
+
+## Optional macOS setup
+### Codex Profiles
+To launch terminal or ChatGPT desktop sessions with named profiles, install the CLI from Ducksss’s Homebrew tap:
+
+```sh
+brew install Ducksss/tap/codex-profile
+```
+
+For the menu bar companion, follow the [upstream macOS build guide](https://github.com/Ducksss/codex-profiles/blob/v1.4.0/macos/README.md#build-locally). Build it with `make menu-app` from the release source and move `build/macos/Codex Profiles.app` to Applications. Open **Codex Profiles** from Spotlight to show the picker. Its gear menu can enable **⌃⌥⌘P** for quick access.
+
+#### If the build reports `Invalid Iconset`
+If `iconutil` rejects `AppIcon.iconset` when building `v1.4.0`, replace the `iconutil -c icns` line in `scripts/macos/build-menu-app.sh` in your temporary Codex Profiles source checkout with this line:
+
+```sh
+/usr/bin/sips -s format icns "$ROOT_DIR/macos/CodexProfilesMenu/Previews/app-icon.png" --out "$CONTENTS_DIR/Resources/AppIcon.icns"
+```
+
+Run `make menu-app` again. This uses the release’s bundled preview image for the Finder app icon. The menu bar icon is drawn separately by the app.
 
 ## OS-Specific Features
 **macOS:**
