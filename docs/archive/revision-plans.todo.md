@@ -1,7 +1,13 @@
 ---
-attention: live
+attention: historical
 ---
 # Revision plans - work record
+
+Historical record. Closed 2026-12-03 at the user’s request. Stable slug: `revision-plans`. This pair preserves development history, not current instructions.
+
+Maintained guidance: [Revise Document](../../general-skills/revise-document/SKILL.md) and [Use CriticMarkup](../../general-skills/use-critic-markup/SKILL.md). Native transport belongs to Agent Hands.
+
+Closure limits: implementation is complete; ordinary-use feedback remains. Paired move comments are a user-approved trial, not a settled presentation preference. Moves plus rewrites use staged review. Fresh-session discovery and the full paper workflow trial remain deliberately deferred. Native comment anchoring passed API readback; visual acceptance is not claimed. No manuscript changes are part of closure.
 ## Done
 - Prepare the revision-plan prototype within this repository's scope. Implemented without live document writes; consumer manuscripts and account data are absent from fixtures.
 
