@@ -43,6 +43,8 @@ brew_install_if_needed jq
 brew_install_if_needed python
 # uv: selected Agent Hands capabilities own independent Python environments.
 brew_install_if_needed uv
+# infisical: Agent Hands' setup-credentials reads service keys from Infisical through its official CLI.
+brew_install_if_needed infisical/get-cli/infisical
 # trash: on Fedora, trash-cli is installed via dnf instead
 if [ "${OS_TYPE}" != "fedora" ]; then
     brew_install_if_needed trash
