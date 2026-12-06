@@ -1,0 +1,25 @@
+---
+name: consolidate-folders
+description: "Merge overlapping folder trees and remove verified duplicate copies within one filesystem. Use when choosing one canonical location for files and reclaiming space from redundant copies. Use cross-drive consolidation for sources that should remain as independent copies."
+---
+
+# Consolidate folders
+## Plan the merge
+- Resolve the source and canonical destination, actual filesystem boundaries, and the scope of authorized changes. Use the user's placement decisions or the existing collection's layout. Ask about ambiguous placement that affects the merge. A duplicate scan or request to propose changes stays read-only.
+- Inventory regular files, including hidden entries within scope. Preserve lossless paths and report exclusions or read errors. Treat symlinks as entries and hard links as multiple paths to one inode. Keep nested repositories and application bundles intact unless their internal contents are explicitly in scope.
+- Group by size and full SHA-256. Use a prefix only to reject candidates. Reuse a digest only with trustworthy provenance and unchanged file identity. Check for changes during reads. Pick the canonical path and record earlier trustworthy modification dates separately from filesystem birth times. Preserve meaningful supplemental metadata or provenance before retiring a duplicate. Different names or dates alone can be recorded in the manifest without keeping extra payloads. Preserve distinct content and resolve meaningful conflicts such as a required linked path or a different resource fork before removal.
+- Produce a read-only dry run before applying a batch. Record the source and destination, planned action, size, hash, identity, metadata to preserve, original paths, and undo mapping. Distinguish keeper, incoming file, redundant copy, and unresolved collision. Show how many logical bytes are redundant and account for hard links, shared extents, and Trash retention when estimating reclaimable space. A same-name collision with different bytes needs a separate name or an explicit resolution.
+
+## Route by folder and account for leftovers
+- Decide which destination subtree each source folder maps to. Preserve relative paths under the mapped destination when they fit its layout. For exact matches in a different subtree, record the existing keeper path and decide whether it belongs there or should be moved as part of the merge. Check for references or context that depend on the alternate path.
+- Map source-only files alongside the duplicates. Move files with a clear destination in the same batch when authorized. Keep ambiguous or conflicting items with their source context and name a review location only when that move is useful and authorized. An overlap scan alone provides no placement decision for unmatched files.
+- After a merge, inspect residual source folders, including hidden entries. Classify them as empty, intentionally retained, or awaiting placement. Remove confirmed empty directories bottom-up only within the authorized scope. Preserve meaningful empty directories and leave an inventory of any files or subtrees still pending.
+
+## Keep one verified copy and remove redundant paths
+- Apply the authorized actions only. Write the operation record and undo mapping before changing either path. Revalidate the inspected source, keeper, parent paths, and destination. Use a collision-safe same-filesystem rename for missing files. If the mount changed or the rename reports a cross-filesystem move, stop that item and use verified copy semantics in a separately scoped operation.
+- Verify the keeper's full content and required metadata before retiring any duplicate. Check that the redundant path still points to the expected unchanged file. A same-filesystem rename normally preserves the inode and modification time. Change time and parent-directory timestamps can change. Check known references and preserve associated assets or rewrite affected links within scope.
+- When deduplication and removal are authorized, retire verified redundant entries after the keeper check. Use recoverable Trash by default and record the recovery path or identifier. Same-volume Trash keeps the bytes on disk. Treat emptying Trash or permanent deletion as separate from ordinary removal unless the user explicitly authorizes it. Keep unresolved items in place.
+- Stop on stale inputs, an unexpected occupant, or a changed mount. After interruption, reconcile the journal with the files before retrying, and verify the final keeper set and pending conflicts.
+
+## Tools
+Use native traversal, stat, and SHA-256 tools for small batches. For large trees, use a reusable inventory that can query file sizes and hashes without rereading unchanged data. Python and SQLite are practical when no suitable local tool exists. Keep private inventories outside public checkouts. A tool used to apply changes should prove its dry run leaves file data and paths intact and exercise collisions, stale files, and interrupted batches on throwaway fixtures before operating on an archive.
