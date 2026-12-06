@@ -379,6 +379,7 @@ def run(args):
                 "root_identities": [directory_id(os.fstat(fd)) for fd in fds],
                 "reserve_bytes": args.reserve_bytes, "files": rows,
                 "stale_partials": stale_partials(routes, dest_fd),
+                "stale_partial_scan_scope": "parent directories of destination paths in this plan only",
                 "allow_atime_updates": allow_atime_updates,
                 "read_access": ("O_NOATIME requested where supported" if hasattr(os, "O_NOATIME") else
                                 "reads may update access times; opt-in supplied" if allow_atime_updates else
