@@ -10,6 +10,8 @@ Reusable procedures that are available independently of a project's operating pa
 | [log-kaizen](log-kaizen/SKILL.md) | Capture private incidents and immediate evidence. | Replaces the capture portion of the existing global Kaizen installation. |
 | [improve-agent-workflows](improve-agent-workflows/SKILL.md) | Review evidence, propose improvements, and apply authorized changes. | Replaces the review portion of the existing global Kaizen installation. |
 | [operate-lifeos](operate-lifeos/SKILL.md) | Locate the designated private workspace and follow its current instructions. | Replaces the existing global handoff entry; actual location pointers remain ignored. |
+| [consolidate-folders](consolidate-folders/SKILL.md) | Merge folders within one filesystem and retire verified redundant copies. | Available from source. |
+| [consolidate-drives](consolidate-drives/SKILL.md) | Consolidate archive drives through verified copies and source retention. | Available from source. |
 
 The installer links the revision and markup skills directly from here. The retired `track-changes` folder remains a compatibility pointer; its owned client links are removed. Filesystem resolution is verified; discovery in a fresh client session remains a human QA check.
 
