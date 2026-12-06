@@ -273,10 +273,19 @@ def durable_record(journal, event, row, **details):
     os.fsync(journal.fileno())
 
 
-def verify_source(source_fd, parts, expected, *, allow_atime_updates=False):
-    with regular(source_fd, parts, allow_atime_updates=allow_atime_updates) as (_, info):
-        if file_id(info) != expected:
-            raise CopyError(f"Source changed: {'/'.join(parts)!r}")
+def verify_native(fd, expected, path):
+    native = expected["metadata"].get("native")
+    if native is not None and darwin_metadata(fd) != native:
+        raise CopyError(f"Native metadata changed: {path!r}")
+
+
+def verify_path(root_fd, parts, expected, *, allow_atime_updates=False):
+    path = "/".join(parts)
+    with regular(root_fd, parts, allow_atime_updates=allow_atime_updates) as (stream, _):
+        fd = stream.fileno()
+        verify_native(fd, expected, path)
+        if file_id(os.fstat(fd)) != expected["identity"]:
+            raise CopyError(f"File changed: {path!r}")
 
 
 @lru_cache(maxsize=1)
@@ -386,6 +395,7 @@ def stage(row, source_fd, output, *, allow_atime_updates=False):
         output.seek(0)
         if hashlib.file_digest(output, "sha256").hexdigest() != expected["sha256"]:
             raise CopyError(f"Staged checksum mismatch: {row['destination']!r}")
+        verify_native(stream.fileno(), expected, row["source"])
         if file_id(os.fstat(stream.fileno())) != expected["identity"]:
             raise CopyError(f"Source changed during copy: {row['source']!r}")
         source_metadata = expected["metadata"]
@@ -425,13 +435,13 @@ def execute_copy(row, roots, fds, journal, *, allow_atime_updates=False):
                 copied_metadata = stage(row, source_fd, output,
                                         allow_atime_updates=allow_atime_updates)
             check_roots(roots, fds)
-            verify_source(source_fd, path_parts(row["source"]), row["source_state"]["identity"],
-                          allow_atime_updates=allow_atime_updates)
             with directory(dest_fd, destination[:-1]) as current:
                 if directory_id(os.fstat(current)) != directory_id(os.fstat(parent)):
                     raise CopyError(f"Destination parent changed: {row['destination']!r}")
                 if directory_id(os.stat(temporary, dir_fd=current, follow_symlinks=False)) != staged_id:
                     raise CopyError(f"Staged file entry changed: {row['destination']!r}")
+                verify_path(source_fd, path_parts(row["source"]), row["source_state"],
+                            allow_atime_updates=allow_atime_updates)
                 os.link(temporary, destination[-1], src_dir_fd=current, dst_dir_fd=current,
                         follow_symlinks=False)
                 published = os.stat(destination[-1], dir_fd=current, follow_symlinks=False)
@@ -447,6 +457,25 @@ def execute_copy(row, roots, fds, journal, *, allow_atime_updates=False):
                 pass
             os.fsync(parent)
     durable_record(journal, "verified", row, copied_metadata=copied_metadata)
+
+
+def review_dispositions(rows, partials, args):
+    metadata = {row["destination"]: row for row in rows
+                if row["action"] == "already-present" and row["metadata_differences"]}
+    partial_paths = {partial["path"] for partial in partials}
+    accepted_keepers = set(args.accept_keeper_metadata)
+    retained_partials = set(args.retain_partial)
+    if accepted_keepers - metadata.keys():
+        raise CopyError(f"No same-byte keeper metadata difference for: {sorted(accepted_keepers - metadata.keys())!r}")
+    if retained_partials - partial_paths:
+        raise CopyError(f"No scanned partial to retain for: {sorted(retained_partials - partial_paths)!r}")
+    for path, row in metadata.items():
+        row["keeper_metadata_disposition"] = "accept-destination" if path in accepted_keepers else "review-required"
+    return {
+        "unresolved_keeper_metadata": sorted(metadata.keys() - accepted_keepers),
+        "retained_partials": sorted(retained_partials),
+        "unresolved_partials": sorted(partial_paths - retained_partials),
+    }
 
 
 def run(args):
@@ -475,10 +504,12 @@ def run(args):
             with ThreadPoolExecutor(max_workers=args.workers) as pool:
                 rows = list(pool.map(inspect_route, routes))
         check_roots(roots, fds)
+        partials = stale_partials(routes, dest_fd, allow_atime_updates=allow_atime_updates)
+        dispositions = review_dispositions(rows, partials, args)
         plan = {"roots": [str(path) for path in roots],
                 "root_identities": [directory_id(os.fstat(fd)) for fd in fds],
                 "reserve_bytes": args.reserve_bytes, "files": rows,
-                "stale_partials": stale_partials(routes, dest_fd, allow_atime_updates=allow_atime_updates),
+                "stale_partials": partials, **dispositions,
                 "stale_partial_scan_scope": "parent directories of destination paths in this plan only",
                 "allow_atime_updates": allow_atime_updates,
                 "read_access": ("file and directory reads may update access times where suppression is unavailable"
@@ -500,6 +531,10 @@ def run(args):
             raise CopyError("Plan contains unsupported metadata. Review blockers in the dry run.")
         if collisions or not capacity["fits"]:
             raise CopyError("Plan has a destination collision or exceeds available space or inodes.")
+        if dispositions["unresolved_partials"]:
+            raise CopyError("Unreviewed partials remain. Review each partial before retrying.")
+        if dispositions["unresolved_keeper_metadata"]:
+            raise CopyError("Keeper metadata differs. Review the route plan before accepting the destination.")
         pending = [row for row in rows if row["action"] == "copy"]
         remaining_bytes = capacity["estimated_additional_bytes"]
         remaining_entries = capacity["planned_new_entries"]
@@ -507,7 +542,7 @@ def run(args):
             os.fchmod(journal.fileno(), 0o600)
             durable_record(journal, "plan", {"fingerprint": token, "roots": plan["roots"],
                                              "root_identities": plan["root_identities"]},
-                           stale_partials=plan["stale_partials"])
+                           stale_partials=partials, retained_partials=dispositions["retained_partials"])
             with directory_context(journal_path.parent) as directory_fd:
                 os.fsync(directory_fd)
             for row, (charged_bytes, charged_entries) in zip(pending, charges):
@@ -522,13 +557,17 @@ def run(args):
             for row in rows:
                 if row["action"] == "already-present":
                     check_roots(roots, fds)
-                    verify_source(source_fd, path_parts(row["source"]), row["source_state"]["identity"],
-                                  allow_atime_updates=allow_atime_updates)
-                    verify_source(dest_fd, path_parts(row["destination"]), row["destination_state"]["identity"],
-                                  allow_atime_updates=allow_atime_updates)
+                    verify_path(source_fd, path_parts(row["source"]), row["source_state"],
+                                allow_atime_updates=allow_atime_updates)
+                    verify_path(dest_fd, path_parts(row["destination"]), row["destination_state"],
+                                allow_atime_updates=allow_atime_updates)
                     durable_record(journal, "already-present", row)
+            check_roots(roots, fds)
+            if stale_partials(routes, dest_fd, allow_atime_updates=allow_atime_updates) != partials:
+                raise CopyError("Partial inventory changed during apply. Review it before recording completion.")
             durable_record(journal, "complete", {"copied": len(pending),
-                                                 "already_present": len(rows) - len(pending)})
+                                                 "already_present": len(rows) - len(pending),
+                                                 "retained_partials": len(dispositions["retained_partials"])})
     return 0
 
 
@@ -550,6 +589,10 @@ def main():
     parser.add_argument("--workers", type=int, choices=(1, 2), default=1)
     parser.add_argument("--allow-atime-updates", action="store_true",
                         help="Allow file or directory access-time updates where they cannot be suppressed")
+    parser.add_argument("--accept-keeper-metadata", action="append", default=[], metavar="DESTINATION",
+                        help="Accept reviewed metadata differences at this same-byte destination")
+    parser.add_argument("--retain-partial", action="append", default=[], metavar="DESTINATION",
+                        help="Record a reviewed decision to retain this relative partial path")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--expect", help="Fingerprint of the reviewed dry run")
     parser.add_argument("--journal", type=Path, help="New journal outside both data roots")

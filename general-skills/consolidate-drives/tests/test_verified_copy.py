@@ -44,7 +44,8 @@ class VerifiedCopyTests(unittest.TestCase):
         return Namespace(**{
             "source": self.source, "destination": self.target, "routes": self.routes,
             "reserve_bytes": 0, "workers": 2, "apply": False, "expect": None,
-            "journal": None, "allow_atime_updates": sys.platform == "darwin", **options,
+            "journal": None, "allow_atime_updates": sys.platform == "darwin",
+            "accept_keeper_metadata": [], "retain_partial": [], **options,
         })
 
     def plan(self, **options):
@@ -135,7 +136,11 @@ class VerifiedCopyTests(unittest.TestCase):
         self.assertEqual([row["event"] for row in journal], ["plan", "started", "verified", "started"])
         new_plan = self.plan()
         self.assertEqual(new_plan["files"][0]["action"], "already-present")
-        self.assertEqual(self.apply(new_plan, journal="retry.jsonl"), 0)
+        # A new APFS inode may have a different birth time even after our verified copy.
+        acceptance = new_plan["unresolved_keeper_metadata"]
+        reviewed_plan = self.plan(accept_keeper_metadata=acceptance)
+        self.assertEqual(self.apply(reviewed_plan, journal="retry.jsonl",
+                                    accept_keeper_metadata=acceptance), 0)
         self.assertEqual((self.target / "two").read_bytes(), b"second")
 
     def test_destination_appears_during_copy(self):
@@ -185,12 +190,40 @@ sys.exit(copy.main())
         self.assertTrue(partial.name.endswith(".part"))
         events = [json.loads(line) for line in (self.root / "interrupted.jsonl").read_text().splitlines()]
         self.assertEqual(events[-1]["temporary"], partial.name)
+        self.assertEqual(events[-1]["destination"], "placed/one")
         self.assertFalse((self.target / "placed/one").exists())
+        partial_path = f"placed/{partial.name}"
         retry = self.plan()
-        self.assertEqual([entry["path"] for entry in retry["stale_partials"]], [f"placed/{partial.name}"])
-        self.assertEqual(self.apply(retry, journal="fresh.jsonl"), 0)
+        self.assertEqual([entry["path"] for entry in retry["stale_partials"]], [partial_path])
+        with self.assertRaisesRegex(copy.CopyError, "Unreviewed partials"):
+            self.apply(retry, journal="blocked.jsonl")
+        self.assertFalse((self.root / "blocked.jsonl").exists())
+        approved = self.plan(retain_partial=[partial_path])
+        self.assertEqual(self.apply(approved, journal="fresh.jsonl", retain_partial=[partial_path]), 0)
+        applied = [json.loads(line) for line in (self.root / "fresh.jsonl").read_text().splitlines()]
+        self.assertEqual(applied[0]["retained_partials"], [partial_path])
+        self.assertEqual(applied[-1]["event"], "complete")
+        self.assertEqual(applied[-1]["retained_partials"], 1)
         self.assertEqual((self.target / "placed/one").read_bytes(), b"first")
         self.assertEqual(partial.read_bytes(), b"unfinished")
+
+    def test_partial_appearing_during_apply_prevents_completion(self):
+        plan = self.plan()
+        partial = self.target / (".verified-copy-" + "a" * 32 + ".part")
+        original = copy.stage
+
+        def add_partial(*args, **options):
+            result = original(*args, **options)
+            partial.write_bytes(b"unreviewed")
+            return result
+
+        with patch.object(copy, "stage", side_effect=add_partial):
+            with self.assertRaisesRegex(copy.CopyError, "Partial inventory changed"):
+                self.apply(plan)
+        journal = [json.loads(line) for line in (self.root / "apply.jsonl").read_text().splitlines()]
+        self.assertNotIn("complete", [entry["event"] for entry in journal])
+        self.assertEqual(partial.read_bytes(), b"unreviewed")
+        self.assertEqual((self.target / "two").read_bytes(), b"second")
 
     def test_symlink_parent_is_refused(self):
         (self.target / "placed").symlink_to(self.source, target_is_directory=True)
@@ -202,9 +235,18 @@ sys.exit(copy.main())
         keeper = self.target / "two"
         keeper.write_bytes(self.two.read_bytes())
         os.utime(keeper, ns=(100_000_000_000, 200_000_000_000))
-        row = self.plan()["files"][1]
+        plan = self.plan()
+        row = plan["files"][1]
         self.assertEqual(row["action"], "already-present")
         self.assertEqual(row["metadata_differences"]["mtime_ns"]["destination"], 200_000_000_000)
+        self.assertEqual(plan["unresolved_keeper_metadata"], ["two"])
+        with self.assertRaisesRegex(copy.CopyError, "Keeper metadata differs"):
+            self.apply(plan)
+        self.assertFalse((self.target / "placed").exists())
+        reviewed = self.plan(accept_keeper_metadata=["two"])
+        self.assertNotEqual(plan["fingerprint"], reviewed["fingerprint"])
+        self.assertEqual(self.apply(reviewed, accept_keeper_metadata=["two"]), 0)
+        self.assertEqual(keeper.stat().st_mtime_ns, 200_000_000_000)
         self.assertIn("birthtime", row["source_state"]["metadata"])
         self.assertEqual(copy.birthtime_value(SimpleNamespace(st_birthtime=1700000000.25)), {
             "value": 1700000000.25, "unit": "seconds-float", "precision": "runtime floating-point seconds",
@@ -341,6 +383,34 @@ sys.exit(copy.main())
         differences = row["metadata_differences"]["native"]
         self.assertIn("org.example.fixture", differences["source"]["xattrs"])
         self.assertNotIn("org.example.fixture", differences["destination"]["xattrs"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS")
+    def test_darwin_source_metadata_changes_block_publication(self):
+        attribute = "org.example.stability"
+        original_transfer = copy.transfer_payload
+        original_stage = copy.stage
+
+        def update_attribute(value):
+            subprocess.run(["xattr", "-w", attribute, value, str(self.one)], check=True)
+
+        for label, function, original in (("during-copy", "transfer_payload", original_transfer),
+                                           ("after-staging", "stage", original_stage)):
+            with self.subTest(phase=label):
+                update_attribute("original")
+                plan = self.plan()
+
+                def change_metadata(*args, **options):
+                    result = original(*args, **options)
+                    update_attribute("changed")
+                    return result
+
+                with patch.object(copy, function, side_effect=change_metadata):
+                    with self.assertRaisesRegex(copy.CopyError, "Native metadata changed"):
+                        self.apply(plan, journal=f"{label}.jsonl")
+                self.assertFalse((self.target / "placed/one").exists())
+                self.assertEqual(self.one.read_bytes(), b"first")
+                events = (self.root / f"{label}.jsonl").read_text().splitlines()
+                self.assertEqual([json.loads(line)["event"] for line in events], ["plan", "started"])
 
     def test_source_mutation_during_copy_cannot_publish(self):
         plan = self.plan()
