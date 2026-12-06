@@ -105,7 +105,8 @@ class VerifiedCopyTests(unittest.TestCase):
     def test_corrupt_staged_data_cannot_publish(self):
         plan = self.plan()
 
-        def corrupt(_source, target, **_kwargs):
+        def corrupt(source, target, **_kwargs):
+            os.fchmod(target.fileno(), stat.S_IMODE(os.fstat(source.fileno()).st_mode))
             target.write(b"wrong")
 
         with patch.object(copy, "transfer_payload", side_effect=corrupt):
@@ -149,8 +150,9 @@ class VerifiedCopyTests(unittest.TestCase):
         late = self.target / "placed/one"
 
         def race(row, source, output, **options):
-            original(row, source, output, **options)
+            result = original(row, source, output, **options)
             late.write_bytes(b"new occupant")
+            return result
 
         with patch.object(copy, "stage", side_effect=race):
             with self.assertRaises(FileExistsError):
@@ -158,6 +160,33 @@ class VerifiedCopyTests(unittest.TestCase):
         self.assertEqual(late.read_bytes(), b"new occupant")
         self.assertEqual(self.one.read_bytes(), b"first")
         self.assertFalse((self.target / "two").exists())
+
+    def test_staged_payload_change_blocks_publication(self):
+        for method, error in (("stage", "Staged checksum mismatch"),
+                              ("verify_path", "Staged file changed before publication")):
+            with self.subTest(after=method):
+                original = getattr(copy, method)
+                plan = self.plan()
+                journal_path = self.root / f"{method}.jsonl"
+
+                def mutate_staged_file(*args, **options):
+                    result = original(*args, **options)
+                    [partial] = (self.target / "placed").glob("*.part")
+                    before = partial.stat()
+                    partial.write_bytes(b"other")
+                    os.utime(partial, ns=(before.st_atime_ns, before.st_mtime_ns))
+                    after = partial.stat()
+                    self.assertEqual((before.st_ino, before.st_size, before.st_mtime_ns),
+                                     (after.st_ino, after.st_size, after.st_mtime_ns))
+                    return result
+
+                with patch.object(copy, method, side_effect=mutate_staged_file):
+                    with self.assertRaisesRegex(copy.CopyError, error):
+                        self.apply(plan, journal=journal_path.name)
+                self.assertEqual(list((self.target / "placed").iterdir()), [])
+                self.assertEqual(self.one.read_bytes(), b"first")
+                events = [json.loads(line)["event"] for line in journal_path.read_text().splitlines()]
+                self.assertEqual(events, ["plan", "started"])
 
     def test_process_exits_after_writing_partial_file(self):
         plan = self.plan()

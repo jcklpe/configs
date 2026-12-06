@@ -392,9 +392,6 @@ def stage(row, source_fd, output, *, allow_atime_updates=False):
             raise CopyError(f"macOS file flags need separate handling before copying: {row['source']!r}")
         transfer_payload(stream, output)
         output.flush()
-        output.seek(0)
-        if hashlib.file_digest(output, "sha256").hexdigest() != expected["sha256"]:
-            raise CopyError(f"Staged checksum mismatch: {row['destination']!r}")
         verify_native(stream.fileno(), expected, row["source"])
         if file_id(os.fstat(stream.fileno())) != expected["identity"]:
             raise CopyError(f"Source changed during copy: {row['source']!r}")
@@ -415,10 +412,12 @@ def stage(row, source_fd, output, *, allow_atime_updates=False):
         if mismatches:
             raise CopyError(f"Destination could not preserve {', '.join(mismatches)}: {row['destination']!r}")
         os.fsync(fd)
-        return {"verified_fields": ["sha256", "size", *required],
-                "source_birthtime": source_metadata["birthtime"],
-                "destination_birthtime": staged_metadata["birthtime"],
-                "birthtime_observation": "provenance only; creation-time preservation is not guaranteed"}
+        return file_id(staged), {
+            "verified_fields": ["sha256", "size", *required],
+            "source_birthtime": source_metadata["birthtime"],
+            "destination_birthtime": staged_metadata["birthtime"],
+            "birthtime_observation": "provenance only; creation-time preservation is not guaranteed",
+        }
 
 
 def execute_copy(row, roots, fds, journal, *, allow_atime_updates=False):
@@ -432,22 +431,27 @@ def execute_copy(row, roots, fds, journal, *, allow_atime_updates=False):
         staged_id = directory_id(os.fstat(fd))
         try:
             with os.fdopen(fd, "w+b") as output:
-                copied_metadata = stage(row, source_fd, output,
-                                        allow_atime_updates=allow_atime_updates)
-            check_roots(roots, fds)
-            with directory(dest_fd, destination[:-1]) as current:
-                if directory_id(os.fstat(current)) != directory_id(os.fstat(parent)):
-                    raise CopyError(f"Destination parent changed: {row['destination']!r}")
-                if directory_id(os.stat(temporary, dir_fd=current, follow_symlinks=False)) != staged_id:
-                    raise CopyError(f"Staged file entry changed: {row['destination']!r}")
+                staged_state, copied_metadata = stage(
+                    row, source_fd, output, allow_atime_updates=allow_atime_updates,
+                )
+                output.seek(0)
+                if hashlib.file_digest(output, "sha256").hexdigest() != row["source_state"]["sha256"]:
+                    raise CopyError(f"Staged checksum mismatch: {row['destination']!r}")
                 verify_path(source_fd, path_parts(row["source"]), row["source_state"],
                             allow_atime_updates=allow_atime_updates)
-                os.link(temporary, destination[-1], src_dir_fd=current, dst_dir_fd=current,
-                        follow_symlinks=False)
-                published = os.stat(destination[-1], dir_fd=current, follow_symlinks=False)
-                if directory_id(published) != staged_id:
-                    raise CopyError(f"Published file entry changed: {row['destination']!r}")
-                os.fsync(current)
+                check_roots(roots, fds)
+                with directory(dest_fd, destination[:-1]) as current:
+                    if directory_id(os.fstat(current)) != directory_id(os.fstat(parent)):
+                        raise CopyError(f"Destination parent changed: {row['destination']!r}")
+                    current_state = file_id(os.stat(temporary, dir_fd=current, follow_symlinks=False))
+                    if file_id(os.fstat(fd)) != staged_state or current_state != staged_state:
+                        raise CopyError(f"Staged file changed before publication: {row['destination']!r}")
+                    os.link(temporary, destination[-1], src_dir_fd=current, dst_dir_fd=current,
+                            follow_symlinks=False)
+                    published = os.stat(destination[-1], dir_fd=current, follow_symlinks=False)
+                    if directory_id(published) != staged_id:
+                        raise CopyError(f"Published file entry changed: {row['destination']!r}")
+                    os.fsync(current)
         finally:
             try:
                 info = os.stat(temporary, dir_fd=parent, follow_symlinks=False)
