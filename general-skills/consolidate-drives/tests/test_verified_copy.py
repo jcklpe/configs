@@ -188,6 +188,70 @@ class VerifiedCopyTests(unittest.TestCase):
                 events = [json.loads(line)["event"] for line in journal_path.read_text().splitlines()]
                 self.assertEqual(events, ["plan", "started"])
 
+    def test_publication_guard_blocks_path_writer(self):
+        os.chmod(self.one, 0o640)
+        if sys.platform == "darwin":
+            subprocess.run(["chmod", "+a", "everyone allow write", str(self.one)], check=True)
+        plan = self.plan()
+        original_link = copy.os.link
+
+        def race_before_link(source, destination, **options):
+            if destination == "one":
+                staged = self.target / "placed" / source
+                with self.assertRaises(PermissionError):
+                    staged.write_bytes(b"other")
+            return original_link(source, destination, **options)
+
+        with patch.object(copy.os, "link", side_effect=race_before_link):
+            self.assertEqual(self.apply(plan), 0)
+        destination = self.target / "placed/one"
+        self.assertEqual(destination.read_bytes(), b"first")
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o640)
+        if sys.platform == "darwin":
+            expected_native = plan["files"][0]["source_state"]["metadata"]["native"]
+            dest_fd = os.open(destination, os.O_RDONLY)
+            try:
+                self.assertEqual(copy.darwin_metadata(dest_fd), expected_native)
+            finally:
+                os.close(dest_fd)
+        events = [json.loads(line)["event"] for line in (self.root / "apply.jsonl").read_text().splitlines()]
+        self.assertIn("complete", events)
+
+    def test_preopened_writer_change_during_publication_is_rolled_back(self):
+        os.chmod(self.one, 0o640)
+        plan = self.plan()
+        journal = self.root / "preopened-writer.jsonl"
+        original_open = copy.os.open
+        original_link = copy.os.link
+        writer_fds = []
+
+        def capture_staged_writer(path, flags, *args, **options):
+            fd = original_open(path, flags, *args, **options)
+            if isinstance(path, str) and copy.PARTIAL_NAME.fullmatch(path):
+                writer_fds.append(original_open(path, os.O_WRONLY, dir_fd=options["dir_fd"]))
+            return fd
+
+        def race_after_link(source, destination, **options):
+            result = original_link(source, destination, **options)
+            [writer_fd] = writer_fds
+            os.lseek(writer_fd, 0, os.SEEK_SET)
+            os.write(writer_fd, b"other")
+            return result
+
+        try:
+            with patch.object(copy.os, "open", side_effect=capture_staged_writer), \
+                    patch.object(copy.os, "link", side_effect=race_after_link):
+                with self.assertRaisesRegex(copy.CopyError, "Published checksum mismatch"):
+                    self.apply(plan, journal=journal.name)
+        finally:
+            for fd in writer_fds:
+                os.close(fd)
+        self.assertFalse((self.target / "placed/one").exists())
+        self.assertEqual(list(self.target.rglob("*.part")), [])
+        self.assertEqual(self.one.read_bytes(), b"first")
+        events = [json.loads(line)["event"] for line in journal.read_text().splitlines()]
+        self.assertEqual(events, ["plan", "started"])
+
     def test_process_exits_after_writing_partial_file(self):
         plan = self.plan()
         program = """
