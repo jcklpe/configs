@@ -3,10 +3,14 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import ctypes
+import errno
+from functools import lru_cache
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import sys
@@ -15,6 +19,10 @@ import uuid
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 READ_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 DEFAULT_RESERVE = 64 * 1024 * 1024
+PARTIAL_NAME = re.compile(r"\.verified-copy-[0-9a-f]{32}\.part\Z")
+COPYFILE_ALL = 0x0F
+ACL_TYPE_EXTENDED = 0x100
+MAX_NATIVE_METADATA = 16 * 1024 * 1024
 
 
 class CopyError(Exception):
@@ -34,9 +42,33 @@ def directory_id(info):
     return info.st_dev, info.st_ino
 
 
+def birthtime_value(info):
+    value = getattr(info, "st_birthtime_ns", None)
+    if value is not None:
+        return {"value": value, "unit": "ns", "precision": "runtime integer nanoseconds"}
+    value = getattr(info, "st_birthtime", None)
+    return None if value is None else {"value": value, "unit": "seconds-float", "precision": "runtime floating-point seconds"}
+
+
 def file_id(info):
     return (*directory_id(info), info.st_size, info.st_mtime_ns, info.st_ctime_ns,
-            stat.S_IMODE(info.st_mode))
+            stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid,
+            birthtime_value(info), getattr(info, "st_flags", None), info.st_nlink)
+
+
+def stat_metadata(info):
+    return {"mode": stat.S_IMODE(info.st_mode), "mtime_ns": info.st_mtime_ns,
+            "uid": info.st_uid, "gid": info.st_gid, "birthtime": birthtime_value(info),
+            "flags": getattr(info, "st_flags", None)}
+
+
+def metadata_differences(source, destination):
+    differences = {}
+    for key, source_value in source.items():
+        destination_value = destination.get(key)
+        if source_value is not None and destination_value is not None and source_value != destination_value:
+            differences[key] = {"source": source_value, "destination": destination_value}
+    return differences
 
 
 @contextmanager
@@ -65,15 +97,25 @@ def directory(root_fd, parts, *, create=False):
         os.close(fd)
 
 
+def open_for_read(parent, name, flags, allow_atime_updates):
+    mount_flags = os.fstatvfs(parent).f_flag
+    if mount_flags & (os.ST_RDONLY | getattr(os, "ST_NOATIME", 0)):
+        return os.open(name, flags, dir_fd=parent)
+    if hasattr(os, "O_NOATIME"):
+        try:
+            return os.open(name, flags | os.O_NOATIME, dir_fd=parent)
+        except PermissionError:
+            if not allow_atime_updates:
+                raise CopyError(f"Cannot suppress access-time updates for {name!r}. Review --allow-atime-updates.")
+    elif not allow_atime_updates:
+        raise CopyError("Cannot suppress access-time updates on this mount. Review --allow-atime-updates.")
+    return os.open(name, flags, dir_fd=parent)
+
+
 @contextmanager
-def regular(root_fd, parts):
+def regular(root_fd, parts, *, allow_atime_updates=False):
     with directory(root_fd, parts[:-1]) as parent:
-        mount_flags = os.fstatvfs(parent).f_flag
-        if mount_flags & (os.ST_RDONLY | getattr(os, "ST_NOATIME", 0)):
-            flags = READ_FILE
-        else:
-            flags = READ_FILE | os.O_NOATIME
-        fd = os.open(parts[-1], flags, dir_fd=parent)
+        fd = open_for_read(parent, parts[-1], READ_FILE, allow_atime_updates)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_dev != os.fstat(root_fd).st_dev:
@@ -81,16 +123,20 @@ def regular(root_fd, parts):
             yield stream, info
 
 
-def snapshot(root_fd, parts):
-    with regular(root_fd, parts) as (stream, info):
+def snapshot(root_fd, parts, *, allow_atime_updates=False):
+    with regular(root_fd, parts, allow_atime_updates=allow_atime_updates) as (stream, info):
         identity = file_id(info)
+        metadata = stat_metadata(info)
+        if sys.platform == "darwin":
+            metadata["native"] = darwin_metadata(stream.fileno())
         checksum = hashlib.file_digest(stream, "sha256").hexdigest()
         if file_id(os.fstat(stream.fileno())) != identity:
             raise CopyError(f"File changed during hashing: {'/'.join(parts)!r}")
-    with regular(root_fd, parts) as (_, current):
+    with regular(root_fd, parts, allow_atime_updates=allow_atime_updates) as (_, current):
         if file_id(current) != identity:
             raise CopyError(f"File path changed during hashing: {'/'.join(parts)!r}")
-    return {"identity": identity, "sha256": checksum}
+    return {"identity": identity, "sha256": checksum, "metadata": metadata,
+            "unavailable_metadata": [field for field, value in metadata.items() if value is None]}
 
 
 def read_routes(path):
@@ -119,32 +165,48 @@ def check_roots(root_paths, root_fds):
             raise CopyError(f"Root or mount changed: {path}")
 
 
-def inspect(route, source_fd, dest_fd):
+def inspect(route, source_fd, dest_fd, *, allow_atime_updates=False):
     source, dest = route
-    expected = snapshot(source_fd, source)
+    expected = snapshot(source_fd, source, allow_atime_updates=allow_atime_updates)
     try:
-        keeper = snapshot(dest_fd, dest)
+        keeper = snapshot(dest_fd, dest, allow_atime_updates=allow_atime_updates)
     except FileNotFoundError:
         keeper = None
     action = "copy"
     if keeper is not None:
-        action = "already-present" if keeper["sha256"] == expected["sha256"] else "collision"
+        identical = (keeper["identity"][2], keeper["sha256"]) == (expected["identity"][2], expected["sha256"])
+        action = "already-present" if identical else "collision"
+    differences = (metadata_differences(expected["metadata"], keeper["metadata"])
+                   if keeper is not None else None)
+    blockers = []
+    if action == "copy" and sys.platform == "darwin" and expected["metadata"]["flags"]:
+        blockers.append("macOS file flags require separate handling")
     return {"source": "/".join(source), "destination": "/".join(dest), "action": action,
-            "source_state": expected, "destination_state": keeper}
+            "blockers": blockers,
+            "source_state": expected, "destination_state": keeper,
+            "metadata_differences": differences,
+            "metadata_status": ("not-comparable; destination is absent" if keeper is None else
+                                "checked metadata differs" if differences else "checked metadata matches"),
+            "metadata_not_checked": ([] if sys.platform == "darwin" else
+                                     ["ACLs", "extended attributes", "resource forks"])}
+
+
+def available_space(dest_fd):
+    space = os.fstatvfs(dest_fd)
+    block = space.f_frsize or space.f_bsize
+    return block, space.f_bavail * block, space.f_favail if space.f_files > 0 and space.f_favail >= 0 else None
 
 
 def budget(rows, dest_fd, reserve):
-    space = os.fstatvfs(dest_fd)
-    block = space.f_frsize or space.f_bsize
-    free = space.f_bavail * block
-    missing_dirs = set()
+    block, free, free_inodes = available_space(dest_fd)
     checked_dirs = set()
-    required_bytes = required_entries = 0
-    fitting = 0
+    charges = []
+    required_bytes = required_entries = fitting = 0
     for row in rows:
         if row["action"] != "copy":
             continue
         parts = path_parts(row["destination"])
+        new_dirs = 0
         for length in range(1, len(parts)):
             parent = parts[:length]
             if parent in checked_dirs:
@@ -154,21 +216,54 @@ def budget(rows, dest_fd, reserve):
                 with directory(dest_fd, parent):
                     pass
             except FileNotFoundError:
-                missing_dirs.add(parent)
-        size = row["source_state"]["identity"][2]
-        required_entries += 1
-        required_bytes += ((size + block - 1) // block + 1) * block
-        peak = required_bytes + len(missing_dirs) * block
-        entries = required_entries + len(missing_dirs)
-        if peak + reserve <= free and (not space.f_files or entries <= space.f_favail):
+                new_dirs += 1
+        state = row["source_state"]
+        entries = 1 + new_dirs
+        size = state["identity"][2]
+        native = state["metadata"].get("native", {})
+        metadata_bytes = native.get("acl_bytes", 0) + sum(x["bytes"] for x in native.get("xattrs", {}).values())
+        space = ((size + block - 1) // block + (metadata_bytes + block - 1) // block + entries) * block
+        charges.append((space, entries))
+        required_bytes += space
+        required_entries += entries
+        if required_bytes + reserve <= free and (free_inodes is None or required_entries <= free_inodes):
             fitting += 1
-    entries = required_entries + len(missing_dirs)
-    peak = required_bytes + len(missing_dirs) * block
-    return {"available_bytes": free, "estimated_additional_bytes": peak, "reserve_bytes": reserve,
-            "available_inodes": space.f_favail if space.f_files else None,
-            "planned_new_entries": entries, "fitting_copy_prefix": fitting,
-            "shortfall_bytes": max(0, peak + reserve - free) if required_entries else 0,
-            "fits": fitting == required_entries}
+    return {
+        "available_bytes": free, "estimated_additional_bytes": required_bytes, "reserve_bytes": reserve,
+        "available_inodes": free_inodes, "planned_new_entries": required_entries,
+        "fitting_copy_prefix": fitting,
+        "shortfall_bytes": max(0, required_bytes + reserve - free) if charges else 0,
+        "shortfall_inodes": max(0, required_entries - free_inodes) if free_inodes is not None else None,
+        "quota": "not independently queried; apply stops on quota errors",
+        "fits": fitting == len(charges),
+    }, charges
+
+
+def stale_partials(routes, dest_fd, *, allow_atime_updates=False):
+    parents = sorted({destination[:-1] for _, destination in routes})
+    found = []
+    for parts in parents:
+        try:
+            with directory(dest_fd, parts) as parent:
+                listing = open_for_read(parent, ".", DIRECTORY, allow_atime_updates)
+                try:
+                    names = sorted(os.listdir(listing))
+                finally:
+                    os.close(listing)
+                for name in names:
+                    if not PARTIAL_NAME.fullmatch(name):
+                        continue
+                    try:
+                        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                    except FileNotFoundError as error:
+                        raise CopyError(f"Partial changed during scan: {'/'.join((*parts, name))!r}") from error
+                    found.append({"path": "/".join((*parts, name)),
+                                  "kind": "regular file" if stat.S_ISREG(info.st_mode) else "non-regular entry",
+                                  "size": info.st_size, "mtime_ns": info.st_mtime_ns,
+                                  "identity": file_id(info)})
+        except FileNotFoundError:
+            continue
+    return found
 
 
 def durable_record(journal, event, row, **details):
@@ -178,38 +273,154 @@ def durable_record(journal, event, row, **details):
     os.fsync(journal.fileno())
 
 
-def verify_source(source_fd, parts, expected):
-    with regular(source_fd, parts) as (_, info):
-        if file_id(info) != expected:
-            raise CopyError(f"Source changed: {'/'.join(parts)!r}")
+def verify_native(fd, expected, path):
+    native = expected["metadata"].get("native")
+    if native is not None and darwin_metadata(fd) != native:
+        raise CopyError(f"Native metadata changed: {path!r}")
 
 
-def stage(row, source_fd, output):
+def verify_path(root_fd, parts, expected, *, allow_atime_updates=False):
+    path = "/".join(parts)
+    with regular(root_fd, parts, allow_atime_updates=allow_atime_updates) as (stream, _):
+        fd = stream.fileno()
+        verify_native(fd, expected, path)
+        if file_id(os.fstat(fd)) != expected["identity"]:
+            raise CopyError(f"File changed: {path!r}")
+
+
+@lru_cache(maxsize=1)
+def darwin_library():
+    try:
+        library = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+    except OSError as error:
+        raise CopyError(f"Could not load macOS libSystem: {error}") from error
+    signatures = {
+        "fcopyfile": (ctypes.c_int, (ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32)),
+        "flistxattr": (ctypes.c_ssize_t, (ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int)),
+        "fgetxattr": (ctypes.c_ssize_t, (ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p,
+                                      ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int)),
+        "acl_get_fd_np": (ctypes.c_void_p, (ctypes.c_int, ctypes.c_int)),
+        "acl_to_text": (ctypes.c_void_p, (ctypes.c_void_p, ctypes.POINTER(ctypes.c_ssize_t))),
+        "acl_free": (ctypes.c_int, (ctypes.c_void_p,)),
+    }
+    for name, (result, arguments) in signatures.items():
+        function = getattr(library, name)
+        function.argtypes = arguments
+        function.restype = result
+    return library
+
+
+def darwin_error(operation):
+    code = ctypes.get_errno() or errno.EIO
+    return OSError(code, os.strerror(code), operation)
+
+
+def darwin_acl_text(library, fd):
+    ctypes.set_errno(0)
+    acl = library.acl_get_fd_np(fd, ACL_TYPE_EXTENDED)
+    if not acl:
+        if ctypes.get_errno() == errno.ENOENT:
+            return b""
+        raise darwin_error("acl_get_fd_np")
+    try:
+        length = ctypes.c_ssize_t()
+        text = library.acl_to_text(acl, ctypes.byref(length))
+        if not text:
+            raise darwin_error("acl_to_text")
+        try:
+            return ctypes.string_at(text, length.value)
+        finally:
+            library.acl_free(text)
+    finally:
+        library.acl_free(acl)
+
+
+def darwin_checked_bytes(read, label, limit):
+    size = read(None, 0)
+    if size < 0:
+        raise darwin_error(label)
+    if size > limit:
+        raise CopyError(f"macOS metadata exceeds this executor's verification limit: {label}")
+    if size == 0:
+        return b""
+    buffer = ctypes.create_string_buffer(size)
+    length = read(buffer, size)
+    if length < 0:
+        raise darwin_error(label)
+    if length != size:
+        raise CopyError(f"macOS metadata changed while reading: {label}")
+    return buffer.raw
+
+
+def darwin_metadata(fd):
+    library = darwin_library()
+    acl = darwin_acl_text(library, fd)
+    names = darwin_checked_bytes(lambda data, length: library.flistxattr(fd, data, length, 0),
+                                 "extended attribute names", MAX_NATIVE_METADATA)
+    remaining = MAX_NATIVE_METADATA - len(acl) - len(names)
+    attributes = {}
+    for name in names.rstrip(b"\0").split(b"\0") if names else ():
+        value = darwin_checked_bytes(
+            lambda data, length: library.fgetxattr(fd, name, data, length, 0, 0),
+            os.fsdecode(name), remaining,
+        )
+        remaining -= len(value)
+        attributes[os.fsdecode(name)] = {"sha256": hashlib.sha256(value).hexdigest(), "bytes": len(value)}
+    return {"acl_sha256": hashlib.sha256(acl).hexdigest(), "acl_bytes": len(acl), "xattrs": attributes}
+
+
+def darwin_copyfile_all(source_fd, destination_fd):
+    if darwin_library().fcopyfile(source_fd, destination_fd, None, COPYFILE_ALL) != 0:
+        raise darwin_error("fcopyfile(COPYFILE_ALL)")
+
+
+def transfer_payload(source, output):
+    if sys.platform == "darwin":
+        darwin_copyfile_all(source.fileno(), output.fileno())
+    else:
+        shutil.copyfileobj(source, output, length=1024 * 1024)
+
+
+def stage(row, source_fd, output, *, allow_atime_updates=False):
     source = path_parts(row["source"])
     expected = row["source_state"]
-    with regular(source_fd, source) as (stream, info):
+    with regular(source_fd, source, allow_atime_updates=allow_atime_updates) as (stream, info):
         if file_id(info) != expected["identity"]:
             raise CopyError(f"Source changed: {row['source']!r}")
-        shutil.copyfileobj(stream, output, length=1024 * 1024)
+        fd = output.fileno()
+        if sys.platform == "darwin" and getattr(info, "st_flags", 0):
+            raise CopyError(f"macOS file flags need separate handling before copying: {row['source']!r}")
+        transfer_payload(stream, output)
         output.flush()
-        output.seek(0)
-        if hashlib.file_digest(output, "sha256").hexdigest() != expected["sha256"]:
-            raise CopyError(f"Staged checksum mismatch: {row['destination']!r}")
+        verify_native(stream.fileno(), expected, row["source"])
         if file_id(os.fstat(stream.fileno())) != expected["identity"]:
             raise CopyError(f"Source changed during copy: {row['source']!r}")
-        fd = output.fileno()
-        mode = stat.S_IMODE(info.st_mode) & 0o777
-        os.fchmod(fd, mode)
+        source_metadata = expected["metadata"]
+        mode = source_metadata["mode"] & 0o777
+        if sys.platform != "darwin":
+            os.fchmod(fd, mode)
         os.utime(fd, ns=(info.st_atime_ns, info.st_mtime_ns))
-        os.fsync(fd)
         staged = os.fstat(fd)
-        if (staged.st_size, staged.st_mtime_ns, stat.S_IMODE(staged.st_mode)) != (
-            info.st_size, info.st_mtime_ns, mode
-        ):
-            raise CopyError(f"Destination cannot preserve size, mtime, or mode: {row['destination']!r}")
+        staged_metadata = stat_metadata(staged)
+        if staged.st_size != info.st_size:
+            raise CopyError(f"Staged size mismatch: {row['destination']!r}")
+        required = {"mode": mode, "mtime_ns": source_metadata["mtime_ns"]}
+        if sys.platform == "darwin":
+            required.update({key: source_metadata[key] for key in ("mode", "uid", "gid", "flags", "native")})
+            staged_metadata["native"] = darwin_metadata(fd)
+        mismatches = [key for key, value in required.items() if staged_metadata[key] != value]
+        if mismatches:
+            raise CopyError(f"Destination could not preserve {', '.join(mismatches)}: {row['destination']!r}")
+        os.fsync(fd)
+        return file_id(staged), {
+            "verified_fields": ["sha256", "size", *required],
+            "source_birthtime": source_metadata["birthtime"],
+            "destination_birthtime": staged_metadata["birthtime"],
+            "birthtime_observation": "provenance only; creation-time preservation is not guaranteed",
+        }
 
 
-def execute_copy(row, roots, fds, journal):
+def execute_copy(row, roots, fds, journal, *, allow_atime_updates=False):
     source_fd, dest_fd = fds
     destination = path_parts(row["destination"])
     temporary = f".verified-copy-{uuid.uuid4().hex}.part"
@@ -220,20 +431,27 @@ def execute_copy(row, roots, fds, journal):
         staged_id = directory_id(os.fstat(fd))
         try:
             with os.fdopen(fd, "w+b") as output:
-                stage(row, source_fd, output)
-            check_roots(roots, fds)
-            verify_source(source_fd, path_parts(row["source"]), row["source_state"]["identity"])
-            with directory(dest_fd, destination[:-1]) as current:
-                if directory_id(os.fstat(current)) != directory_id(os.fstat(parent)):
-                    raise CopyError(f"Destination parent changed: {row['destination']!r}")
-                if directory_id(os.stat(temporary, dir_fd=current, follow_symlinks=False)) != staged_id:
-                    raise CopyError(f"Staged file entry changed: {row['destination']!r}")
-                os.link(temporary, destination[-1], src_dir_fd=current, dst_dir_fd=current,
-                        follow_symlinks=False)
-                published = os.stat(destination[-1], dir_fd=current, follow_symlinks=False)
-                if directory_id(published) != staged_id:
-                    raise CopyError(f"Published file entry changed: {row['destination']!r}")
-                os.fsync(current)
+                staged_state, copied_metadata = stage(
+                    row, source_fd, output, allow_atime_updates=allow_atime_updates,
+                )
+                output.seek(0)
+                if hashlib.file_digest(output, "sha256").hexdigest() != row["source_state"]["sha256"]:
+                    raise CopyError(f"Staged checksum mismatch: {row['destination']!r}")
+                verify_path(source_fd, path_parts(row["source"]), row["source_state"],
+                            allow_atime_updates=allow_atime_updates)
+                check_roots(roots, fds)
+                with directory(dest_fd, destination[:-1]) as current:
+                    if directory_id(os.fstat(current)) != directory_id(os.fstat(parent)):
+                        raise CopyError(f"Destination parent changed: {row['destination']!r}")
+                    current_state = file_id(os.stat(temporary, dir_fd=current, follow_symlinks=False))
+                    if file_id(os.fstat(fd)) != staged_state or current_state != staged_state:
+                        raise CopyError(f"Staged file changed before publication: {row['destination']!r}")
+                    os.link(temporary, destination[-1], src_dir_fd=current, dst_dir_fd=current,
+                            follow_symlinks=False)
+                    published = os.stat(destination[-1], dir_fd=current, follow_symlinks=False)
+                    if directory_id(published) != staged_id:
+                        raise CopyError(f"Published file entry changed: {row['destination']!r}")
+                    os.fsync(current)
         finally:
             try:
                 info = os.stat(temporary, dir_fd=parent, follow_symlinks=False)
@@ -242,12 +460,30 @@ def execute_copy(row, roots, fds, journal):
             except FileNotFoundError:
                 pass
             os.fsync(parent)
-    durable_record(journal, "verified", row)
+    durable_record(journal, "verified", row, copied_metadata=copied_metadata)
+
+
+def review_dispositions(rows, partials, args):
+    metadata = {row["destination"]: row for row in rows
+                if row["action"] == "already-present" and row["metadata_differences"]}
+    partial_paths = {partial["path"] for partial in partials}
+    accepted_keepers = set(args.accept_keeper_metadata)
+    retained_partials = set(args.retain_partial)
+    if accepted_keepers - metadata.keys():
+        raise CopyError(f"No same-byte keeper metadata difference for: {sorted(accepted_keepers - metadata.keys())!r}")
+    if retained_partials - partial_paths:
+        raise CopyError(f"No scanned partial to retain for: {sorted(retained_partials - partial_paths)!r}")
+    for path, row in metadata.items():
+        row["keeper_metadata_disposition"] = "accept-destination" if path in accepted_keepers else "review-required"
+    return {
+        "unresolved_keeper_metadata": sorted(metadata.keys() - accepted_keepers),
+        "retained_partials": sorted(retained_partials),
+        "unresolved_partials": sorted(partial_paths - retained_partials),
+    }
 
 
 def run(args):
-    if not hasattr(os, "O_NOATIME"):
-        raise CopyError("This executor requires Linux file APIs.")
+    allow_atime_updates = getattr(args, "allow_atime_updates", False)
     roots = tuple(path.resolve(strict=True) for path in (args.source, args.destination))
     if roots[0].is_relative_to(roots[1]) or roots[1].is_relative_to(roots[0]):
         raise CopyError("Source and destination roots must not overlap.")
@@ -255,13 +491,16 @@ def run(args):
         journal_path = args.journal.resolve()
         if any(journal_path.is_relative_to(root) for root in roots):
             raise CopyError("Keep the journal outside both data roots.")
-    routes = read_routes(args.routes)
+    routes_path = args.routes.resolve(strict=True)
+    if any(routes_path.is_relative_to(root) for root in roots):
+        raise CopyError("Keep the route manifest outside both data roots.")
+    routes = read_routes(routes_path)
     with directory_context(roots[0]) as source_fd, directory_context(roots[1]) as dest_fd:
         fds = source_fd, dest_fd
         check_roots(roots, fds)
 
         def inspect_route(route):
-            return inspect(route, *fds)
+            return inspect(route, *fds, allow_atime_updates=allow_atime_updates)
 
         if args.workers == 1:
             rows = list(map(inspect_route, routes))
@@ -269,11 +508,22 @@ def run(args):
             with ThreadPoolExecutor(max_workers=args.workers) as pool:
                 rows = list(pool.map(inspect_route, routes))
         check_roots(roots, fds)
+        partials = stale_partials(routes, dest_fd, allow_atime_updates=allow_atime_updates)
+        dispositions = review_dispositions(rows, partials, args)
         plan = {"roots": [str(path) for path in roots],
                 "root_identities": [directory_id(os.fstat(fd)) for fd in fds],
-                "reserve_bytes": args.reserve_bytes, "files": rows}
+                "reserve_bytes": args.reserve_bytes, "files": rows,
+                "stale_partials": partials, **dispositions,
+                "stale_partial_scan_scope": "parent directories of destination paths in this plan only",
+                "allow_atime_updates": allow_atime_updates,
+                "read_access": ("file and directory reads may update access times where suppression is unavailable"
+                                if allow_atime_updates else
+                                "file and directory access-time updates must be suppressed"),
+                "metadata_scope": ("Darwin mode, ownership, timestamps, flags, ACL and visible xattr fingerprints"
+                                   if sys.platform == "darwin" else
+                                   "basic stat fields; Linux ACLs and xattrs are not copied or compared")}
         token = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
-        capacity = budget(rows, dest_fd, args.reserve_bytes)
+        capacity, charges = budget(rows, dest_fd, args.reserve_bytes)
         collisions = sum(row["action"] == "collision" for row in rows)
         print(json.dumps({**plan, "fingerprint": token, "capacity": capacity,
                           "collisions": collisions}, indent=2), flush=True)
@@ -281,33 +531,47 @@ def run(args):
             return 0
         if token != args.expect:
             raise CopyError("Plan changed or fingerprint did not match. Review a fresh dry run.")
+        if any(row["blockers"] for row in rows):
+            raise CopyError("Plan contains unsupported metadata. Review blockers in the dry run.")
         if collisions or not capacity["fits"]:
             raise CopyError("Plan has a destination collision or exceeds available space or inodes.")
+        if dispositions["unresolved_partials"]:
+            raise CopyError("Unreviewed partials remain. Review each partial before retrying.")
+        if dispositions["unresolved_keeper_metadata"]:
+            raise CopyError("Keeper metadata differs. Review the route plan before accepting the destination.")
         pending = [row for row in rows if row["action"] == "copy"]
         remaining_bytes = capacity["estimated_additional_bytes"]
         remaining_entries = capacity["planned_new_entries"]
         with journal_path.open("x", encoding="utf-8") as journal:
             os.fchmod(journal.fileno(), 0o600)
             durable_record(journal, "plan", {"fingerprint": token, "roots": plan["roots"],
-                                             "root_identities": plan["root_identities"]})
-            for row in pending:
+                                             "root_identities": plan["root_identities"]},
+                           stale_partials=partials, retained_partials=dispositions["retained_partials"])
+            with directory_context(journal_path.parent) as directory_fd:
+                os.fsync(directory_fd)
+            for row, (charged_bytes, charged_entries) in zip(pending, charges):
                 check_roots(roots, fds)
-                next_budget = budget([row], dest_fd, args.reserve_bytes)
-                free_inodes = next_budget["available_inodes"]
-                if (next_budget["available_bytes"] < remaining_bytes + args.reserve_bytes
+                _, free, free_inodes = available_space(dest_fd)
+                if (free < remaining_bytes + args.reserve_bytes
                         or (free_inodes is not None and free_inodes < remaining_entries)):
                     raise CopyError("Destination space or inode budget changed. Review the remaining batch.")
-                execute_copy(row, roots, fds, journal)
-                remaining_bytes -= next_budget["estimated_additional_bytes"]
-                remaining_entries -= next_budget["planned_new_entries"]
+                execute_copy(row, roots, fds, journal, allow_atime_updates=allow_atime_updates)
+                remaining_bytes -= charged_bytes
+                remaining_entries -= charged_entries
             for row in rows:
                 if row["action"] == "already-present":
                     check_roots(roots, fds)
-                    verify_source(source_fd, path_parts(row["source"]), row["source_state"]["identity"])
-                    verify_source(dest_fd, path_parts(row["destination"]), row["destination_state"]["identity"])
+                    verify_path(source_fd, path_parts(row["source"]), row["source_state"],
+                                allow_atime_updates=allow_atime_updates)
+                    verify_path(dest_fd, path_parts(row["destination"]), row["destination_state"],
+                                allow_atime_updates=allow_atime_updates)
                     durable_record(journal, "already-present", row)
+            check_roots(roots, fds)
+            if stale_partials(routes, dest_fd, allow_atime_updates=allow_atime_updates) != partials:
+                raise CopyError("Partial inventory changed during apply. Review it before recording completion.")
             durable_record(journal, "complete", {"copied": len(pending),
-                                                 "already_present": len(rows) - len(pending)})
+                                                 "already_present": len(rows) - len(pending),
+                                                 "retained_partials": len(dispositions["retained_partials"])})
     return 0
 
 
@@ -327,6 +591,12 @@ def main():
     parser.add_argument("routes", type=Path)
     parser.add_argument("--reserve-bytes", type=int, default=DEFAULT_RESERVE)
     parser.add_argument("--workers", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--allow-atime-updates", action="store_true",
+                        help="Allow file or directory access-time updates where they cannot be suppressed")
+    parser.add_argument("--accept-keeper-metadata", action="append", default=[], metavar="DESTINATION",
+                        help="Accept reviewed metadata differences at this same-byte destination")
+    parser.add_argument("--retain-partial", action="append", default=[], metavar="DESTINATION",
+                        help="Record a reviewed decision to retain this relative partial path")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--expect", help="Fingerprint of the reviewed dry run")
     parser.add_argument("--journal", type=Path, help="New journal outside both data roots")
