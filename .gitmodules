@@ -47,3 +47,6 @@
 	path = wireframe-workflows
 	url = https://github.com/jcklpe/wireframe-workflows.git
 	branch = main
+[submodule "my-t3-theme"]
+	path = my-t3-theme
+	url = ../my-t3-theme.git
