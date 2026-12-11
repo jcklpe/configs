@@ -50,3 +50,6 @@
 [submodule "my-t3-theme"]
 	path = my-t3-theme
 	url = ../my-t3-theme.git
+[submodule "my-t3-frontend"]
+	path = my-t3-custom-frontend
+	url = ../my-t3-frontend.git
