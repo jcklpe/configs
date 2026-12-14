@@ -52,6 +52,9 @@ When fixing wrong or stale content in a document that states current facts, guid
 
 The history of a correction belongs where history is the point: Git, commit messages, and records of events such as logs, meeting notes, and incident reports.
 
+## Living Documents
+Treat every document you work on—both local repository/vault files and external shared documents, slide decks, and workbooks (Google Docs, Google Slides, SharePoint/Word files, Sheets)—as a living document unless Aslan explicitly states otherwise. Revise each document at its single canonical path, document ID, or URL instead of deleting and recreating a replacement copy or leaving versioned duplicates. When a tool lacks live editing support for a shared cloud document, stop and report that gap rather than working around it by trashing and re-importing the file. Create a separate copy only when Aslan asks for one or a distinct frozen deliverable (such as an external submission) requires it.
+
 ## Approving Changes
 When proposing a batch of external or hard-to-reverse writes for the user to approve, use the `draft-approval-slate` skill if it is available: labeled items, the final copy that will ship, and current → proposed for edits. This applies even when the proposal comes up mid-conversation rather than inside a workflow.
 
