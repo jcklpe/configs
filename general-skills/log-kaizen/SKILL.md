@@ -25,13 +25,24 @@ If the store is absent, ambiguous, or inaccessible, report that capture was not 
 ## Capture procedure
 1. Establish the observed mismatch and expected behavior from actual instructions or user evidence. Separate an existing expectation from a newly expressed preference. Do not log every typo, disagreement, ordinary product idea, or uncertain impression as a failure. Explicitly requested useful observations may be captured as observations.
 2. Read the relevant concern and existing incident before appending. Avoid unrelated history. Update the same event rather than duplicating it; a later occurrence is new evidence linked to the existing concern.
-3. Use a dated descriptive heading with a stable return point. Distinguish event date from capture date if different. Include what happened, the expectation and its source, affected workflow, relevant evidence, model/configuration only when known and useful, immediate correction, and verification limits. Unknown facts stay unknown; label hypotheses as inferences.
+3. Use the incident entry format below. Distinguish event date from capture date if different, and record any verification limits.
 4. Include only context needed to understand the mismatch. Exclude credentials, unrelated personal details, wholesale transcripts, and unnecessary private material. Keep incidents out of public commits, examples, issues, and shared reports.
 5. Re-read shared files immediately before writing, preserve intervening edits, and use revision guards when supported. Add dated follow-up evidence rather than silently rewriting what was known. Correct factual or privacy errors transparently without retaining material that should not be stored.
 6. Link to an existing concern or add a concise concern when continued analysis is warranted. An isolated repaired incident need not become a lasting task. Use evidence-based states such as needs analysis, change implemented; effectiveness untested, or no further action. Never mark a proposed intervention approved.
 7. Briefly report what was captured and any access or verification gap. Acknowledge capture at a safe boundary without interrupting authorized work with repeated confirmation requests.
 
 ## Record contract and boundaries
-Maintain two working Markdown records: current concerns and incident evidence. Concerns link to incident headings and distinguish observation, proposal, user approval, implementation, and outcome. No rigid form is required; preserve the store's established headings, metadata, and wording.
+Maintain two working Markdown records: current concerns and incident evidence. Concerns link to incident headings and distinguish observation, proposal, user approval, implementation, and outcome.
+
+### Incident entry format
+Start each new incident with a dated, descriptive Markdown heading. Use these five visible fields, keeping each as short as the evidence allows:
+
+- **What happened:** The observed mismatch and its effect.
+- **Expected behavior:** The instruction or user decision that established the expectation.
+- **Evidence:** The relevant source, affected workflow, and stable return link.
+- **Model and runtime:** Record the model/version, reasoning setting, and client or harness when available. Use `Unverified` for any part you cannot verify. Distinguish the runtime of the incident from a later review or repair.
+- **Correction:** What was changed and checked, or what remains open.
+
+Before saving a new incident, confirm all five fields are present. Add hypotheses or follow-up evidence only when useful and label inferences. Preserve the existing format of earlier entries.
 
 Logging does not install background monitoring or guarantee detection. A corrected artifact or successful run is evidence about that instance, not proof of prevention. Retention review and intervention proposals belong to review work, not automatic side effects of capture.
