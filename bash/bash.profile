@@ -57,3 +57,8 @@ fi
 
 # User-level CLIs such as Antigravity install into ~/.local/bin.
 [ -d "$HOME/.local/bin" ] && export PATH="$HOME/.local/bin:$PATH"
+
+# Vite+ bin (https://viteplus.dev)
+if [ -r "$HOME/.config/vite-plus/env" ]; then
+    . "$HOME/.config/vite-plus/env"
+fi
