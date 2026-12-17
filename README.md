@@ -17,7 +17,7 @@ The guarded Rust initialization in `path.sh` is common: it sources `~/.cargo/env
 
 Published branch synchronization and live-machine deployment are separate. A machine with ongoing work should finish or safely checkpoint it before integrating canonical updates.
 
-The current `lovelace-homelab` branch contains opt-in Tabby/Quake/Nix experiments. Keep their documented unverified runtime/build checks visible until tested. Reconciliation must not silently promote these experiments to the canonical branch.
+The Fedora GNOME Tabby/Quake drop-down setup is canonical and was reported working on the homelab in December 2026. The optional Nix/Home Manager module is shared but has not been evaluated, built or activated; keep its documented checks visible until tested.
 
 ## What Gets Installed
 - **Homebrew** (package manager)
