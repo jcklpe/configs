@@ -279,6 +279,59 @@ def verify_native(fd, expected, path):
         raise CopyError(f"Native metadata changed: {path!r}")
 
 
+def sha256_fd(fd):
+    digest = hashlib.sha256()
+    offset = 0
+    while True:
+        block = os.pread(fd, 1024 * 1024, offset)
+        if not block:
+            return digest.hexdigest()
+        digest.update(block)
+        offset += len(block)
+
+
+def verify_published_payload(fd, parent, name, expected_sha256, destination):
+    before = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    opened = os.fstat(fd)
+    before_state = file_id(before)
+    if not stat.S_ISREG(before.st_mode) or before_state != file_id(opened):
+        raise CopyError(f"Published file entry changed: {destination!r}")
+    if sha256_fd(fd) != expected_sha256:
+        raise CopyError(f"Published checksum mismatch: {destination!r}")
+    after = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    if file_id(after) != before_state:
+        raise CopyError(f"Published file changed during verification: {destination!r}")
+
+
+def verify_published_metadata(fd, parent, name, expected, destination):
+    before = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    opened = os.fstat(fd)
+    before_state = file_id(before)
+    if not stat.S_ISREG(before.st_mode) or before_state != file_id(opened):
+        raise CopyError(f"Published file entry changed: {destination!r}")
+    actual = stat_metadata(before)
+    metadata = expected["metadata"]
+    fields = ("mode", "mtime_ns", "uid", "gid", "flags") if sys.platform == "darwin" else ("mode", "mtime_ns")
+    mismatches = [field for field in fields if actual[field] != metadata[field]]
+    if mismatches:
+        raise CopyError(f"Published metadata mismatch ({', '.join(mismatches)}): {destination!r}")
+    verify_native(fd, expected, destination)
+    after = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    if file_id(after) != before_state:
+        raise CopyError(f"Published file changed during metadata verification: {destination!r}")
+
+
+def remove_published_if_same(parent, name, staged_id, destination):
+    try:
+        current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if directory_id(current) != staged_id:
+        raise CopyError(f"Published path changed; left the replacement untouched: {destination!r}")
+    os.unlink(name, dir_fd=parent)
+    os.fsync(parent)
+
+
 def verify_path(root_fd, parts, expected, *, allow_atime_updates=False):
     path = "/".join(parts)
     with regular(root_fd, parts, allow_atime_updates=allow_atime_updates) as (stream, _):
@@ -301,6 +354,9 @@ def darwin_library():
                                       ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int)),
         "acl_get_fd_np": (ctypes.c_void_p, (ctypes.c_int, ctypes.c_int)),
         "acl_to_text": (ctypes.c_void_p, (ctypes.c_void_p, ctypes.POINTER(ctypes.c_ssize_t))),
+        "acl_from_text": (ctypes.c_void_p, (ctypes.c_char_p,)),
+        "acl_init": (ctypes.c_void_p, (ctypes.c_int,)),
+        "acl_set_fd_np": (ctypes.c_int, (ctypes.c_int, ctypes.c_void_p, ctypes.c_int)),
         "acl_free": (ctypes.c_int, (ctypes.c_void_p,)),
     }
     for name, (result, arguments) in signatures.items():
@@ -369,6 +425,30 @@ def darwin_metadata(fd):
     return {"acl_sha256": hashlib.sha256(acl).hexdigest(), "acl_bytes": len(acl), "xattrs": attributes}
 
 
+def darwin_set_acl(fd, text):
+    library = darwin_library()
+    if text:
+        acl = library.acl_from_text(text)
+    else:
+        acl = library.acl_init(0)
+    if not acl:
+        raise darwin_error("acl_from_text/acl_init")
+    try:
+        ctypes.set_errno(0)
+        if library.acl_set_fd_np(fd, acl, ACL_TYPE_EXTENDED) != 0:
+            raise darwin_error("acl_set_fd_np")
+    finally:
+        library.acl_free(acl)
+
+
+def darwin_write_guard_acl(original):
+    header, entries = original.split(b"\n", 1) if original else (b"!#acl 1", b"")
+    if header != b"!#acl 1":
+        raise CopyError("Unsupported macOS ACL text format for publication guard")
+    deny = b"group:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:everyone:12:deny:write\n"
+    return header + b"\n" + deny + entries
+
+
 def darwin_copyfile_all(source_fd, destination_fd):
     if darwin_library().fcopyfile(source_fd, destination_fd, None, COPYFILE_ALL) != 0:
         raise darwin_error("fcopyfile(COPYFILE_ALL)")
@@ -420,6 +500,35 @@ def stage(row, source_fd, output, *, allow_atime_updates=False):
         }
 
 
+def set_publication_guard(fd):
+    original_mode = stat.S_IMODE(os.fstat(fd).st_mode)
+    original_acl = None
+    if sys.platform == "darwin":
+        original_acl = darwin_acl_text(darwin_library(), fd)
+        darwin_set_acl(fd, darwin_write_guard_acl(original_acl))
+    guarded_mode = original_mode & ~0o222
+    try:
+        if guarded_mode != original_mode:
+            os.fchmod(fd, guarded_mode)
+        os.fsync(fd)
+        if stat.S_IMODE(os.fstat(fd).st_mode) != guarded_mode:
+            raise CopyError("Could not make staged file read-only")
+    except BaseException:
+        if sys.platform == "darwin":
+            darwin_set_acl(fd, original_acl)
+        os.fchmod(fd, original_mode)
+        raise
+    return original_mode, original_acl
+
+
+def restore_publication_guard(fd, guard):
+    original_mode, original_acl = guard
+    os.fchmod(fd, original_mode)
+    if sys.platform == "darwin":
+        darwin_set_acl(fd, original_acl)
+    os.fsync(fd)
+
+
 def execute_copy(row, roots, fds, journal, *, allow_atime_updates=False):
     source_fd, dest_fd = fds
     destination = path_parts(row["destination"])
@@ -434,9 +543,21 @@ def execute_copy(row, roots, fds, journal, *, allow_atime_updates=False):
                 staged_state, copied_metadata = stage(
                     row, source_fd, output, allow_atime_updates=allow_atime_updates,
                 )
-                output.seek(0)
-                if hashlib.file_digest(output, "sha256").hexdigest() != row["source_state"]["sha256"]:
+                if sha256_fd(fd) != row["source_state"]["sha256"]:
                     raise CopyError(f"Staged checksum mismatch: {row['destination']!r}")
+                verify_path(source_fd, path_parts(row["source"]), row["source_state"],
+                            allow_atime_updates=allow_atime_updates)
+                check_roots(roots, fds)
+                if file_id(os.fstat(fd)) != staged_state:
+                    raise CopyError(f"Staged file changed before publication: {row['destination']!r}")
+                guard = set_publication_guard(fd)
+                original_mode, _ = guard
+                guarded_mode = original_mode & ~0o222
+                guarded_state = file_id(os.fstat(fd))
+                if sha256_fd(fd) != row["source_state"]["sha256"]:
+                    raise CopyError(f"Staged checksum mismatch under publication guard: {row['destination']!r}")
+                if file_id(os.fstat(fd)) != guarded_state:
+                    raise CopyError(f"Staged file changed under publication guard: {row['destination']!r}")
                 verify_path(source_fd, path_parts(row["source"]), row["source_state"],
                             allow_atime_updates=allow_atime_updates)
                 check_roots(roots, fds)
@@ -444,14 +565,38 @@ def execute_copy(row, roots, fds, journal, *, allow_atime_updates=False):
                     if directory_id(os.fstat(current)) != directory_id(os.fstat(parent)):
                         raise CopyError(f"Destination parent changed: {row['destination']!r}")
                     current_state = file_id(os.stat(temporary, dir_fd=current, follow_symlinks=False))
-                    if file_id(os.fstat(fd)) != staged_state or current_state != staged_state:
+                    if file_id(os.fstat(fd)) != guarded_state or current_state != guarded_state:
                         raise CopyError(f"Staged file changed before publication: {row['destination']!r}")
-                    os.link(temporary, destination[-1], src_dir_fd=current, dst_dir_fd=current,
-                            follow_symlinks=False)
-                    published = os.stat(destination[-1], dir_fd=current, follow_symlinks=False)
-                    if directory_id(published) != staged_id:
-                        raise CopyError(f"Published file entry changed: {row['destination']!r}")
-                    os.fsync(current)
+                    published = False
+                    verified = False
+                    try:
+                        os.link(temporary, destination[-1], src_dir_fd=current, dst_dir_fd=current,
+                                follow_symlinks=False)
+                        published = True
+                        verify_published_payload(fd, current, destination[-1],
+                                                 row["source_state"]["sha256"], row["destination"])
+                        os.unlink(temporary, dir_fd=current)
+                        os.fsync(current)
+                        restore_publication_guard(fd, guard)
+                        guard = None
+                        verify_published_payload(fd, current, destination[-1],
+                                                 row["source_state"]["sha256"], row["destination"])
+                        verify_published_metadata(fd, current, destination[-1],
+                                                  row["source_state"], row["destination"])
+                        os.fsync(current)
+                        verified = True
+                    except BaseException:
+                        if published and not verified:
+                            try:
+                                if guard is not None:
+                                    restore_publication_guard(fd, guard)
+                                    guard = None
+                            finally:
+                                remove_published_if_same(current, destination[-1], staged_id,
+                                                         row["destination"])
+                        elif not published and guard is not None:
+                            restore_publication_guard(fd, guard)
+                        raise
         finally:
             try:
                 info = os.stat(temporary, dir_fd=parent, follow_symlinks=False)
