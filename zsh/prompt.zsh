@@ -12,12 +12,14 @@ POWERLEVEL9K_PROMPT_ADD_NEWLINE=true
 POWERLEVEL9K_MULTILINE_FIRST_PROMPT_PREFIX="%F{green}┌─%f"
 POWERLEVEL9K_MULTILINE_LAST_PROMPT_PREFIX='${_movement_prompt_listing}%F{green}└─➤ %f'
 POWERLEVEL9K_DIR_BOLD=true
+POWERLEVEL9K_DIR_VISUAL_IDENTIFIER_EXPANSION='${P9K_VISUAL_IDENTIFIER} ${_movement_parent_icon-↑}'
 
 source "${${(%):-%x}:A:h:h}/movement/prompt-mouse.zsh"
 
 function _movement_clear_prompt_listing() {
     unset _movement_prompt_listing _movement_click_paths _movement_click_rows _movement_prompt_columns _movement_prompt_lines
     unset _movement_listing_template _movement_hover_target _movement_click_targets
+    unset _movement_parent_icon
 }
 
 function _movement_prompt_list() {

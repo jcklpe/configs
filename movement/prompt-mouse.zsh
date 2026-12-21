@@ -75,7 +75,10 @@ function _movement_show_hover() {
     setopt extendedglob
     local target=$1 listing=$_movement_listing_template marker=$_movement_hint_marker
     local tags=$marker'[/0-9,]#'$marker
-    if [[ -n $target ]]; then
+    unset _movement_parent_icon
+    if [[ $target == parent ]]; then
+        typeset -g _movement_parent_icon='%S↑%s'
+    elif [[ -n $target ]]; then
         listing=${listing//"$marker$target$marker"/%S}
         listing=${listing//"$marker/$target$marker"/%s}
     fi
@@ -83,8 +86,10 @@ function _movement_show_hover() {
 }
 
 function _movement_enable_mouse() {
-    (( ${#_movement_click_paths} )) || return 0
+    [[ -o interactive && -w /dev/tty ]] || return 0
     typeset -g _movement_mouse_active=1
+    unset _movement_parent_column _movement_parent_offset
+    typeset -gi _movement_mouse_columns=$COLUMNS _movement_mouse_lines=$LINES
     print -rn -- $'\e[?1003h\e[?1006h' >/dev/tty
 }
 
@@ -124,13 +129,37 @@ function _movement_read_input_row() {
     return 1
 }
 
+function _movement_find_parent() {
+    emulate -L zsh
+    setopt extendedglob
+    local rendered=$(print -rnP -- "$PROMPT")
+    local csi=$'\e\[''[0-9;?]#[[:alpha:]]' line before
+    local -a rows
+    local -i index
+    rows=("${(@f)rendered}")
+    for (( index=1; index <= $#rows; ++index )); do
+        line=${rows[index]//${~csi}/}
+        [[ $line == *'┌─'*' ↑ '* ]] || continue
+        before=${line%%' ↑ '*}
+        typeset -gi _movement_parent_column=$(( ${(m)#before} + 2 ))
+        typeset -gi _movement_parent_offset=$(( $#rows - index ))
+        return
+    done
+    typeset -gi _movement_parent_column=0
+}
+
 function _movement_mouse_event() {
     emulate -L zsh
     local REPLY match mbegin mend MATCH MBEGIN MEND
     local -i x y row button
     _movement_read_mouse_reply Mm || return 0
     [[ -n $_movement_mouse_active ]] || return 0
-    if [[ -n $BUFFER ]] || (( COLUMNS != _movement_prompt_columns || LINES != _movement_prompt_lines )); then
+    if (( COLUMNS != _movement_mouse_columns || LINES != _movement_mouse_lines )); then
+        _movement_mouse_columns=$COLUMNS
+        _movement_mouse_lines=$LINES
+        unset _movement_parent_column _movement_parent_offset _movement_mouse_input_row _movement_mouse_press
+    fi
+    if [[ -n $BUFFER ]]; then
         unset _movement_mouse_press _movement_mouse_input_row
         if [[ -n $_movement_hover_target ]]; then
             _movement_show_hover ''
@@ -154,7 +183,13 @@ function _movement_mouse_event() {
     # With an empty edit buffer the cursor is on the input row just below the listing.
     (( _movement_mouse_input_row )) || _movement_read_input_row || return 0
     row=$(( y - _movement_mouse_input_row + _movement_click_rows + 1 ))
-    local target=${_movement_click_targets[$row,$x]}
+    local target
+    (( ${+_movement_parent_column} )) || _movement_find_parent
+    if (( x == _movement_parent_column && y == _movement_mouse_input_row - _movement_parent_offset )); then
+        target=parent
+    elif (( COLUMNS == _movement_prompt_columns && LINES == _movement_prompt_lines )); then
+        target=${_movement_click_targets[$row,$x]}
+    fi
     if (( button == 35 )); then
         if [[ $target != $_movement_hover_target ]]; then
             _movement_show_hover "$target"
@@ -164,6 +199,11 @@ function _movement_mouse_event() {
     fi
 
     [[ -n $target ]] || return 0
+    if [[ $target == parent ]]; then
+        BUFFER=up
+        zle .accept-line
+        return 0
+    fi
     local path=${_movement_click_paths[$target]}
     [[ -n $path && -d $path ]] || return 0
     BUFFER="go -- ${(q)path}"
