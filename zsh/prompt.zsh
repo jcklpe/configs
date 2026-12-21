@@ -5,7 +5,8 @@ source  ${PLUGINS}/powerlevel10k/powerlevel10k.zsh-theme
 ZSH_THEME="powerlevel10k/powerlevel10k"
 
 POWERLEVEL9K_COMMAND_EXECUTION_TIME_THRESHOLD=1
-POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(ssh os_icon root_indicator dir_writable dir)
+# Over SSH the ssh icon and OS icon share one segment; locally the ssh segment is hidden.
+POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(ssh os_icon_joined root_indicator dir_writable dir)
 POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS=(status vcs newline)
 POWERLEVEL9K_PROMPT_ON_NEWLINE=true
 POWERLEVEL9K_PROMPT_ADD_NEWLINE=true
