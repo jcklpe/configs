@@ -1,6 +1,13 @@
 ##- Directory hover and clicks in the active Zsh prompt
 
 typeset -g _movement_hint_marker=$'\x1f'
+# Terminal replies such as the cursor position take a network round trip over SSH.
+typeset -g _movement_reply_timeout=0.10
+typeset -gi _movement_reply_attempts=16
+if [[ -n $SSH_CONNECTION ]]; then
+    _movement_reply_timeout=0.50
+    _movement_reply_attempts=64
+fi
 
 function _movement_strip_links() {
     emulate -L zsh
@@ -108,7 +115,7 @@ function _movement_clear_hover_for_input() {
 function _movement_read_mouse_reply() {
     local terminators=$1 char
     REPLY=
-    while (( ${#REPLY} < 20 )) && IFS= read -rsk 1 -t 0.10 char; do
+    while (( ${#REPLY} < 20 )) && IFS= read -rsk 1 -t $_movement_reply_timeout char; do
         REPLY+=$char
         [[ $terminators == *"$char"* ]] && return 0
     done
@@ -119,7 +126,7 @@ function _movement_read_input_row() {
     local -i attempt
     # Motion reports can already be queued ahead of the cursor-position reply.
     print -rn -- $'\e[6n' >/dev/tty
-    for (( attempt=0; attempt < 16; ++attempt )); do
+    for (( attempt=0; attempt < _movement_reply_attempts; ++attempt )); do
         _movement_read_mouse_reply RMm || return 1
         if [[ $REPLY =~ $'^\e\\[([0-9]{1,5});[0-9]{1,5}R$' ]]; then
             typeset -gi _movement_mouse_input_row=$(( 10#$match[1] ))
