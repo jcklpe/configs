@@ -13,8 +13,10 @@ POWERLEVEL9K_MULTILINE_FIRST_PROMPT_PREFIX="%F{green}┌─%f"
 POWERLEVEL9K_MULTILINE_LAST_PROMPT_PREFIX='${_movement_prompt_listing}%F{green}└─➤ %f'
 POWERLEVEL9K_DIR_BOLD=true
 
+source "${${(%):-%x}:A:h:h}/movement/prompt-mouse.zsh"
+
 function _movement_clear_prompt_listing() {
-    unset _movement_prompt_listing
+    unset _movement_prompt_listing _movement_click_paths _movement_click_rows _movement_prompt_columns _movement_prompt_lines
 }
 
 function _movement_prompt_list() {
@@ -25,7 +27,7 @@ function _movement_prompt_list() {
 
     local _movement_prompt_width=$(( COLUMNS > 3 ? COLUMNS - 3 : 1 ))
     local _movement_prompt_color=always listing formatted
-    local -i list_status
+    local -i list_status num_queued
     local -a listing_rows queued_rows
     [[ -v NO_COLOR ]] && _movement_prompt_color=never
     listing=$(_movement_list "$@")
@@ -34,12 +36,15 @@ function _movement_prompt_list() {
 
     # Leave tall listings in scrollback so ZLE can fit the editable prompt on screen.
     listing_rows=("${(@f)listing}")
-    queued_rows=("${(@f)_movement_prompt_listing}")
-    if (( $#listing_rows + $#queued_rows + 3 >= LINES )); then
-        print -r -- "$listing"
+    queued_rows=("${(@f)${_movement_prompt_listing%$'\n'}}")
+    [[ -n $_movement_prompt_listing ]] && num_queued=$#queued_rows
+    if (( $#listing_rows + num_queued + 3 >= LINES )); then
+        print -r -- "$(_movement_strip_links "$listing")"
         return $list_status
     fi
 
+    _movement_map_links "$num_queued" "${listing_rows[@]}"
+    listing=$(_movement_strip_links "$listing")
     # Quote literal prompt escapes and mark terminal styles as zero-width for ZLE.
     formatted=$(printf '%s\n' "$listing" | command sed -E \
         -e 's/%/%%/g' -e $'s/(\e\\[[0-9;]*m)/%{\\1%}/g' -e 's/^/%F{green}│%f  /')
@@ -53,6 +58,8 @@ add-zsh-hook preexec _movement_clear_prompt_listing
 
 POWERLEVEL9K_STATUS_VERBOSE=true
 POWERLEVEL9K_STATUS_CROSS=true
+POWERLEVEL9K_STATUS_OK=false
+POWERLEVEL9K_STATUS_OK_PIPE=false
 
 DEFAULT_FOREGROUND=004 DEFAULT_BACKGROUND=235
 DEFAULT_COLOR=$DEFAULT_FOREGROUND
@@ -73,9 +80,6 @@ POWERLEVEL9K_DIR_DEFAULT_FOREGROUND="$DEFAULT_BACKGROUND"
 POWERLEVEL9K_DIR_WRITABLE_FORBIDDEN_BACKGROUND="$DEFAULT_FOREGROUND"
 POWERLEVEL9K_DIR_WRITABLE_FORBIDDEN_FOREGROUND="$DEFAULT_BACKGROUND"
 
-POWERLEVEL9K_STATUS_OK_FOREGROUND="green"
-POWERLEVEL9K_STATUS_OK_BACKGROUND="$(( $DEFAULT_BACKGROUND + 2 ))"
-
 POWERLEVEL9K_STATUS_ERROR_FOREGROUND="red"
 POWERLEVEL9K_STATUS_ERROR_BACKGROUND="$(( $DEFAULT_BACKGROUND + 2 ))"
 
@@ -84,7 +88,6 @@ POWERLEVEL9K_HISTORY_FOREGROUND="$DEFAULT_FOREGROUND"
 #Icon config
 POWERLEVEL9K_SUB_ICON='\UF07C'
 POWERLEVEL9K_FOLDER_ICON='\UF07B'
-#POWERLEVEL9K_STATUS_OK_ICON='\UF2B0'
 POWERLEVEL9K_LEFT_SEGMENT_SEPARATOR='\UE0BC'
 POWERLEVEL9K_LEFT_SUBSEGMENT_SEPARATOR="%F{$(( $DEFAULT_BACKGROUND - 2 ))}|%f"
 POWERLEVEL9K_RIGHT_SEGMENT_SEPARATOR='\UE0BA'

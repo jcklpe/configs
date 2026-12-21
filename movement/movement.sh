@@ -9,7 +9,7 @@ alias grep='grep --color=auto'
 function _movement_list() {
     if command -v eza &>/dev/null; then
         if [ -n "${_movement_prompt_width:-}" ]; then
-            command eza --grid --sort=ext --group-directories-first --icons=always --color-scale \
+            command eza --grid --sort=ext --group-directories-first --icons=always --color-scale --hyperlink \
                 --color="$_movement_prompt_color" --width "$_movement_prompt_width" "$@"
             return
         fi
