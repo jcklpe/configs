@@ -17,6 +17,7 @@ source "${${(%):-%x}:A:h:h}/movement/prompt-mouse.zsh"
 
 function _movement_clear_prompt_listing() {
     unset _movement_prompt_listing _movement_click_paths _movement_click_rows _movement_prompt_columns _movement_prompt_lines
+    unset _movement_listing_template _movement_hover_target _movement_click_targets
 }
 
 function _movement_prompt_list() {
@@ -26,7 +27,7 @@ function _movement_prompt_list() {
     fi
 
     local _movement_prompt_width=$(( COLUMNS > 3 ? COLUMNS - 3 : 1 ))
-    local _movement_prompt_color=always listing formatted
+    local _movement_prompt_color=always listing formatted REPLY
     local -i list_status num_queued
     local -a listing_rows queued_rows
     [[ -v NO_COLOR ]] && _movement_prompt_color=never
@@ -44,11 +45,11 @@ function _movement_prompt_list() {
     fi
 
     _movement_map_links "$num_queued" "${listing_rows[@]}"
-    listing=$(_movement_strip_links "$listing")
     # Quote literal prompt escapes and mark terminal styles as zero-width for ZLE.
-    formatted=$(printf '%s\n' "$listing" | command sed -E \
+    formatted=$(printf '%s\n' "$REPLY" | command sed -E \
         -e 's/%/%%/g' -e $'s/(\e\\[[0-9;]*m)/%{\\1%}/g' -e 's/^/%F{green}│%f  /')
-    typeset -g _movement_prompt_listing="${_movement_prompt_listing-}$formatted"$'\n'
+    typeset -g _movement_listing_template="${_movement_listing_template-}$formatted"$'\n'
+    _movement_show_hover ''
     return $list_status
 }
 

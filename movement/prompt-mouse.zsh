@@ -1,4 +1,6 @@
-##- Directory clicks in the active Zsh prompt
+##- Directory hover and clicks in the active Zsh prompt
+
+typeset -g _movement_hint_marker=$'\x1f'
 
 function _movement_strip_links() {
     emulate -L zsh
@@ -30,14 +32,15 @@ function _movement_map_links() {
     setopt extendedglob
     local -i row=$1 column end
     shift
-    local text before name url REPLY
+    local text before name url target plain_before plain_name marked batch
     local open=$'\e]8;;' st=$'\e\\' close=$'\e]8;;\e\\'
     local sgr=$'\e\[''[0-9;]#m'
-    typeset -gA _movement_click_paths
+    typeset -gA _movement_click_paths _movement_click_targets
     typeset -gi _movement_prompt_columns=$COLUMNS _movement_prompt_lines=$LINES
     for text; do
         (( ++row ))
         column=4
+        marked=
         while [[ $text == *"$open"*"$st"*"$close"* ]]; do
             before=${text%%"$open"*}
             text=${text#*"$open"}
@@ -45,30 +48,56 @@ function _movement_map_links() {
             text=${text#*"$st"}
             name=${text%%"$close"*}
             text=${text#*"$close"}
-            before=${before//${~sgr}/}
-            name=${name//${~sgr}/}
-            (( column += ${(m)#before}, end = column + ${(m)#name} ))
+            plain_before=${before//${~sgr}/}
+            plain_name=${name//${~sgr}/}
+            (( column += ${(m)#plain_before}, end = column + ${(m)#plain_name} ))
+            marked+=$before
             if _movement_link_path "$url" && (( end <= COLUMNS + 1 )); then
+                target=$row,$column
+                _movement_click_paths[$target]=$REPLY
+                marked+="$_movement_hint_marker$target$_movement_hint_marker$name$_movement_hint_marker/$target$_movement_hint_marker"
                 for (( ; column < end; ++column )); do
-                    _movement_click_paths[$row,$column]=$REPLY
+                    _movement_click_targets[$row,$column]=$target
                 done
+            else
+                marked+=$name
             fi
             column=$end
         done
+        batch+=$marked$text$'\n'
     done
     typeset -gi _movement_click_rows=$row
+    REPLY=${batch%$'\n'}
+}
+
+function _movement_show_hover() {
+    emulate -L zsh
+    setopt extendedglob
+    local target=$1 listing=$_movement_listing_template marker=$_movement_hint_marker
+    local tags=$marker'[/0-9,]#'$marker
+    if [[ -n $target ]]; then
+        listing=${listing//"$marker$target$marker"/%S}
+        listing=${listing//"$marker/$target$marker"/%s}
+    fi
+    typeset -g _movement_hover_target=$target _movement_prompt_listing=${listing//${~tags}/}
 }
 
 function _movement_enable_mouse() {
     (( ${#_movement_click_paths} )) || return 0
     typeset -g _movement_mouse_active=1
-    print -rn -- $'\e[?1000h\e[?1006h' >/dev/tty
+    print -rn -- $'\e[?1003h\e[?1006h' >/dev/tty
 }
 
 function _movement_disable_mouse() {
     [[ -n $_movement_mouse_active ]] || return 0
-    unset _movement_mouse_active _movement_mouse_press
-    print -rn -- $'\e[?1006l\e[?1000l' >/dev/tty
+    unset _movement_mouse_active _movement_mouse_press _movement_mouse_input_row
+    print -rn -- $'\e[?1006l\e[?1003l' >/dev/tty
+}
+
+function _movement_clear_hover_for_input() {
+    [[ -n $_movement_hover_target && -n $BUFFER ]] || return 0
+    _movement_show_hover ''
+    zle reset-prompt
 }
 
 function _movement_read_mouse_reply() {
@@ -81,29 +110,61 @@ function _movement_read_mouse_reply() {
     return 1
 }
 
-function _movement_click() {
+function _movement_read_input_row() {
+    local -i attempt
+    # Motion reports can already be queued ahead of the cursor-position reply.
+    print -rn -- $'\e[6n' >/dev/tty
+    for (( attempt=0; attempt < 16; ++attempt )); do
+        _movement_read_mouse_reply RMm || return 1
+        if [[ $REPLY =~ $'^\e\\[([0-9]{1,5});[0-9]{1,5}R$' ]]; then
+            typeset -gi _movement_mouse_input_row=$(( 10#$match[1] ))
+            return 0
+        fi
+    done
+    return 1
+}
+
+function _movement_mouse_event() {
     emulate -L zsh
     local REPLY match mbegin mend MATCH MBEGIN MEND
-    local -i x y row
+    local -i x y row button
     _movement_read_mouse_reply Mm || return 0
-    [[ -n $_movement_mouse_active && -z $BUFFER ]] || return 0
-    (( COLUMNS == _movement_prompt_columns && LINES == _movement_prompt_lines )) || return 0
-    [[ $REPLY =~ '^0;([0-9]{1,5});([0-9]{1,5})([Mm])$' ]] || return 0
-    x=$(( 10#$match[1] ))
-    y=$(( 10#$match[2] ))
-    if [[ $match[3] == M ]]; then
+    [[ -n $_movement_mouse_active ]] || return 0
+    if [[ -n $BUFFER ]] || (( COLUMNS != _movement_prompt_columns || LINES != _movement_prompt_lines )); then
+        unset _movement_mouse_press _movement_mouse_input_row
+        if [[ -n $_movement_hover_target ]]; then
+            _movement_show_hover ''
+            zle reset-prompt
+        fi
+        return 0
+    fi
+    [[ $REPLY =~ '^(0|35);([0-9]{1,5});([0-9]{1,5})([Mm])$' ]] || return 0
+    button=$(( 10#$match[1] ))
+    x=$(( 10#$match[2] ))
+    y=$(( 10#$match[3] ))
+    if (( button == 0 )) && [[ $match[4] == M ]]; then
         typeset -g _movement_mouse_press="$x,$y"
         return 0
     fi
-    [[ $_movement_mouse_press == "$x,$y" ]] || return 0
-    unset _movement_mouse_press
+    if (( button == 0 )); then
+        [[ $_movement_mouse_press == "$x,$y" ]] || return 0
+        unset _movement_mouse_press _movement_mouse_input_row
+    fi
 
     # With an empty edit buffer the cursor is on the input row just below the listing.
-    print -rn -- $'\e[6n' >/dev/tty
-    _movement_read_mouse_reply R || return 0
-    [[ $REPLY =~ $'^\e\\[([0-9]{1,5});[0-9]{1,5}R$' ]] || return 0
-    row=$(( y - 10#$match[1] + _movement_click_rows + 1 ))
-    local path=${_movement_click_paths[$row,$x]}
+    (( _movement_mouse_input_row )) || _movement_read_input_row || return 0
+    row=$(( y - _movement_mouse_input_row + _movement_click_rows + 1 ))
+    local target=${_movement_click_targets[$row,$x]}
+    if (( button == 35 )); then
+        if [[ $target != $_movement_hover_target ]]; then
+            _movement_show_hover "$target"
+            zle reset-prompt
+        fi
+        return 0
+    fi
+
+    [[ -n $target ]] || return 0
+    local path=${_movement_click_paths[$target]}
     [[ -n $path && -d $path ]] || return 0
     BUFFER="go -- ${(q)path}"
     zle .accept-line
@@ -112,8 +173,9 @@ function _movement_click() {
 autoload -Uz add-zle-hook-widget
 add-zle-hook-widget line-init _movement_enable_mouse
 add-zle-hook-widget line-finish _movement_disable_mouse
-zle -N _movement_click
+add-zle-hook-widget line-pre-redraw _movement_clear_hover_for_input
+zle -N _movement_mouse_event
 for _movement_keymap in emacs viins vicmd; do
-    bindkey -M "$_movement_keymap" $'\e[<' _movement_click
+    bindkey -M "$_movement_keymap" $'\e[<' _movement_mouse_event
 done
 unset _movement_keymap
