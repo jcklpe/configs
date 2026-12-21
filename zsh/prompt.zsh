@@ -10,8 +10,45 @@ POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS=(status newline vcs)
 POWERLEVEL9K_PROMPT_ON_NEWLINE=true
 POWERLEVEL9K_PROMPT_ADD_NEWLINE=true
 POWERLEVEL9K_MULTILINE_FIRST_PROMPT_PREFIX="%F{green}┌─%f"
-POWERLEVEL9K_MULTILINE_LAST_PROMPT_PREFIX="%F{green}└─➤ %f"
+POWERLEVEL9K_MULTILINE_LAST_PROMPT_PREFIX='${_movement_prompt_listing}%F{green}└─➤ %f'
 POWERLEVEL9K_DIR_BOLD=true
+
+function _movement_clear_prompt_listing() {
+    unset _movement_prompt_listing
+}
+
+function _movement_prompt_list() {
+    if [[ ! -o interactive || ! -t 0 || ! -t 1 ]]; then
+        _movement_list "$@"
+        return
+    fi
+
+    local _movement_prompt_width=$(( COLUMNS > 3 ? COLUMNS - 3 : 1 ))
+    local _movement_prompt_color=always listing formatted
+    local -i list_status
+    local -a listing_rows queued_rows
+    [[ -v NO_COLOR ]] && _movement_prompt_color=never
+    listing=$(_movement_list "$@")
+    list_status=$?
+    [[ -n $listing ]] || return $list_status
+
+    # Leave tall listings in scrollback so ZLE can fit the editable prompt on screen.
+    listing_rows=("${(@f)listing}")
+    queued_rows=("${(@f)_movement_prompt_listing}")
+    if (( $#listing_rows + $#queued_rows + 3 >= LINES )); then
+        print -r -- "$listing"
+        return $list_status
+    fi
+
+    # Quote literal prompt escapes and mark terminal styles as zero-width for ZLE.
+    formatted=$(printf '%s\n' "$listing" | command sed -E \
+        -e 's/%/%%/g' -e $'s/(\e\\[[0-9;]*m)/%{\\1%}/g' -e 's/^/%F{green}│%f  /')
+    typeset -g _movement_prompt_listing="${_movement_prompt_listing-}$formatted"$'\n'
+    return $list_status
+}
+
+autoload -Uz add-zsh-hook
+add-zsh-hook preexec _movement_clear_prompt_listing
 
 
 POWERLEVEL9K_STATUS_VERBOSE=true

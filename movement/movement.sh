@@ -6,11 +6,26 @@ alias grep='grep --color=auto'
 ##- Directory listing functions
 # lk is the primary listing command (named lk not ls to avoid overriding system ls)
 # Falls back to plain ls if eza is not installed, so go() and other callers always work
-function lk() {
+function _movement_list() {
     if command -v eza &>/dev/null; then
+        if [ -n "${_movement_prompt_width:-}" ]; then
+            command eza --grid --sort=ext --group-directories-first --icons=always --color-scale \
+                --color="$_movement_prompt_color" --width "$_movement_prompt_width" "$@"
+            return
+        fi
         command eza --grid --sort=ext --group-directories-first --icons --color-scale "$@"
+    elif [ -n "${_movement_prompt_width:-}" ]; then
+        COLUMNS=$_movement_prompt_width command ls -CF --color="$_movement_prompt_color" "$@"
     else
         command ls -F --color=auto "$@"
+    fi
+}
+
+function lk() {
+    if [ -n "${ZSH_VERSION:-}" ] && typeset -f _movement_prompt_list >/dev/null; then
+        _movement_prompt_list "$@"
+    else
+        _movement_list "$@"
     fi
 }
 
