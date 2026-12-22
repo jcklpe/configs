@@ -174,6 +174,7 @@ fi
 # Yazi
 ensure_dir "${HOME}/.config/yazi"
 create_symlink_if_needed "${CONFIGS}/yazi/yazi.toml" "${HOME}/.config/yazi/yazi.toml"
+create_symlink_if_needed "${CONFIGS}/yazi/keymap.toml" "${HOME}/.config/yazi/keymap.toml"
 
 ##- NixOS-specific symlinks
 if [ "${OS_TYPE}" = "nixos" ]; then

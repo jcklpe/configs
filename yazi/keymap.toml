@@ -1,0 +1,7 @@
+# Yazi key bindings added on top of the defaults (press ~ in Yazi to list them all).
+# https://yazi-rs.github.io/docs/configuration/keymap
+
+[mgr]
+prepend_keymap = [
+	{ on = [ "g", "a" ], run = "cd ~/archive/archive", desc = "Go to the archive" },
+]
