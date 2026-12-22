@@ -1,0 +1,8 @@
+# Yazi file manager settings. Only changes from the defaults live here:
+# https://yazi-rs.github.io/docs/configuration/yazi
+
+[mgr]
+# Show file sizes beside names, which helps when reviewing the archive.
+linemode = "size"
+# Sort "file2" before "file10".
+sort_by = "natural"

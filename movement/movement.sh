@@ -34,6 +34,18 @@ function go() {
     builtin cd "$@" && lk
 }
 
+# y: browse with Yazi, then stay in the directory it was showing when you quit
+function y() {
+    local tmp cwd
+    tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
+    command yazi "$@" --cwd-file="$tmp"
+    IFS= read -r -d '' cwd < "$tmp"
+    command rm -f -- "$tmp"
+    if [ -n "$cwd" ] && [ "$cwd" != "$PWD" ] && [ -d "$cwd" ]; then
+        builtin cd -- "$cwd" && lk
+    fi
+}
+
 # up: go up one directory
 function up() {
     builtin cd .. && lk

@@ -45,6 +45,15 @@ brew_install_if_needed python
 brew_install_if_needed uv
 # infisical: Agent Hands' setup-credentials reads service keys from Infisical through its official CLI.
 brew_install_if_needed infisical/get-cli/infisical
+# yazi: terminal file manager with previews. fd, ripgrep, fzf and zoxide power its search
+# and jumps; resvg draws SVGs; chafa draws images as text when the terminal can't show them.
+brew_install_if_needed yazi
+brew_install_if_needed fd
+brew_install_if_needed ripgrep
+brew_install_if_needed fzf
+brew_install_if_needed zoxide
+brew_install_if_needed resvg
+brew_install_if_needed chafa
 # trash: on Fedora, trash-cli is installed via dnf instead
 if [ "${OS_TYPE}" != "fedora" ]; then
     brew_install_if_needed trash
@@ -55,6 +64,11 @@ if [ "${OS_TYPE}" != "fedora" ]; then
     brew_install_if_needed gcc
     brew_install_if_needed mc
     brew_install_if_needed ranger
+    # Yazi previews: video thumbnails, archives, PDFs and other image formats.
+    brew_install_if_needed ffmpeg
+    brew_install_if_needed sevenzip
+    brew_install_if_needed poppler
+    brew_install_if_needed imagemagick
     brew_install_if_needed micro
     # lifeos resume render pipeline (Markdown -> themed PDF): pandoc + weasyprint.
     brew_install_if_needed pandoc
