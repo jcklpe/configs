@@ -6,3 +6,13 @@
 linemode = "size"
 # Sort "file2" before "file10".
 sort_by = "natural"
+
+[plugin]
+# Yazi's built-in image reader can't open Photoshop or camera RAW files, so ImageMagick converts them.
+# Matched by file name: a MIME rule for PSDs didn't take effect in Yazi 26.9.
+prepend_preloaders = [
+	{ url = "*.{psd,cr2,crw,nef,arw,dng}", run = "magick" },
+]
+prepend_previewers = [
+	{ url = "*.{psd,cr2,crw,nef,arw,dng}", run = "magick" },
+]
