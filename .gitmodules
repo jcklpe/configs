@@ -18,10 +18,6 @@
 	path = plugins/zsh-you-should-use
 	url = https://github.com/MichaelAquilina/zsh-you-should-use.git
 	ignore = dirty
-[submodule "plugins/jump-ranger"]
-	path = plugins/jump-ranger
-	url = https://github.com/gsamokovarov/jump-ranger.git
-	ignore = dirty
 [submodule "plugins/Color-Scripts"]
 	path = plugins/Color-Scripts
 	url = https://github.com/stark/Color-Scripts.git

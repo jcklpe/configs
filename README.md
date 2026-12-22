@@ -22,7 +22,7 @@ The Fedora GNOME Tabby/Quake drop-down setup is canonical and was reported worki
 ## What Gets Installed
 - **Homebrew** (package manager)
 - **zsh** with Powerlevel10k prompt
-- **Command-line tools:** eza, jump, mc (Midnight Commander), ranger
+- **Command-line tools:** eza, jump, mc (Midnight Commander), yazi
 - **Symlinked configs:** .zshrc, .bashrc, .gitignore_global, etc.
 
 All install scripts are **idempotent** - safe to run multiple times.

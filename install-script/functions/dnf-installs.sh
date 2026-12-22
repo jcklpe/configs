@@ -32,7 +32,6 @@ dnf_install_if_needed gcc-c++
 dnf_install_if_needed make
 dnf_install_if_needed zsh
 dnf_install_if_needed mc
-dnf_install_if_needed ranger
 # Yazi previews: video thumbnails, archives, PDFs and other image formats.
 dnf_install_if_needed ffmpeg-free
 dnf_install_if_needed 7zip

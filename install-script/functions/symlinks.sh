@@ -160,21 +160,18 @@ ensure_dir "${HOME}/.config/micro"
 create_symlink_if_needed "${CONFIGS}/micro/settings.json" "${HOME}/.config/micro/settings.json"
 create_symlink_if_needed "${CONFIGS}/micro/colorschemes" "${HOME}/.config/micro/colorschemes"
 
-# Ranger
-ensure_dir "${HOME}/.config/ranger/plugins"
-create_symlink_if_needed "${CONFIGS}/ranger/rc.conf" "${HOME}/.config/ranger/rc.conf"
-# ranger_devicons plugin (required for default_linemode devicons in rc.conf)
-if [ ! -d "${HOME}/.config/ranger/plugins/ranger_devicons" ]; then
-    git clone https://github.com/alexanderjeurissen/ranger_devicons "${HOME}/.config/ranger/plugins/ranger_devicons"
-    echo "✓ Installed ranger_devicons plugin"
-else
-    echo "✓ ranger_devicons already installed, skipping"
-fi
+# Ranger was replaced by Yazi; drop its old config link.
+remove_symlink_if_owned "${CONFIGS}/ranger/rc.conf" "${HOME}/.config/ranger/rc.conf"
 
 # Yazi
 ensure_dir "${HOME}/.config/yazi"
 create_symlink_if_needed "${CONFIGS}/yazi/yazi.toml" "${HOME}/.config/yazi/yazi.toml"
 create_symlink_if_needed "${CONFIGS}/yazi/keymap.toml" "${HOME}/.config/yazi/keymap.toml"
+create_symlink_if_needed "${CONFIGS}/yazi/package.toml" "${HOME}/.config/yazi/package.toml"
+# Fetch the Yazi plugins pinned in package.toml.
+if command -v ya &>/dev/null; then
+    ya pkg install
+fi
 
 ##- NixOS-specific symlinks
 if [ "${OS_TYPE}" = "nixos" ]; then

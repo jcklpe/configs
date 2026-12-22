@@ -15,4 +15,6 @@ prepend_preloaders = [
 ]
 prepend_previewers = [
 	{ url = "*.{psd,cr2,crw,nef,arw,dng}", run = "magick" },
+	# Render Markdown with glow, through the official piper plugin (see package.toml).
+	{ url = "*.{md,markdown}", run = 'piper -- CLICOLOR_FORCE=1 glow -w=$w -s=dark "$1"' },
 ]

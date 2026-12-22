@@ -46,8 +46,10 @@ brew_install_if_needed uv
 # infisical: Agent Hands' setup-credentials reads service keys from Infisical through its official CLI.
 brew_install_if_needed infisical/get-cli/infisical
 # yazi: terminal file manager with previews. fd, ripgrep, fzf and zoxide power its search
-# and jumps; resvg draws SVGs; chafa draws images as text when the terminal can't show them.
+# and jumps; resvg draws SVGs; chafa draws images as text when the terminal can't show them;
+# glow renders Markdown previews.
 brew_install_if_needed yazi
+brew_install_if_needed glow
 brew_install_if_needed fd
 brew_install_if_needed ripgrep
 brew_install_if_needed fzf
@@ -63,7 +65,6 @@ fi
 if [ "${OS_TYPE}" != "fedora" ]; then
     brew_install_if_needed gcc
     brew_install_if_needed mc
-    brew_install_if_needed ranger
     # Yazi previews: video thumbnails, archives, PDFs and other image formats.
     brew_install_if_needed ffmpeg
     brew_install_if_needed sevenzip

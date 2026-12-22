@@ -72,7 +72,7 @@
     eza        # modern ls replacement
     jump       # smart directory navigation (provides `j`)
     mc         # midnight commander
-    ranger     # terminal file manager
+    yazi       # terminal file manager with previews (y)
 
     ##- Node / JS tooling
     fnm        # fast node manager
