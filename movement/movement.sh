@@ -38,7 +38,7 @@ function go() {
 function y() {
     local tmp cwd
     tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
-    command yazi "$@" --cwd-file="$tmp"
+    command yazi --cwd-file="$tmp" "$@"
     IFS= read -r -d '' cwd < "$tmp"
     command rm -f -- "$tmp"
     if [ -n "$cwd" ] && [ "$cwd" != "$PWD" ] && [ -d "$cwd" ]; then

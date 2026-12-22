@@ -31,7 +31,8 @@ function _movement_link_path() {
         rest=${rest[3,-1]}
     done
     REPLY+=$rest
-    [[ -d $REPLY ]]
+    # Directories are always clickable; files only when an add-on defines _movement_file_click.
+    [[ -d $REPLY ]] || { [[ -f $REPLY ]] && (( ${+functions[_movement_file_click]} )) }
 }
 
 function _movement_map_links() {
@@ -211,9 +212,16 @@ function _movement_mouse_event() {
         zle .accept-line
         return 0
     fi
-    local path=${_movement_click_paths[$target]}
-    [[ -n $path && -d $path ]] || return 0
-    BUFFER="go -- ${(q)path}"
+    local click_path=${_movement_click_paths[$target]}
+    if [[ -n $click_path && -d $click_path ]]; then
+        BUFFER="go -- ${(q)click_path}"
+    elif [[ -n $click_path && -f $click_path ]] && (( ${+functions[_movement_file_click]} )); then
+        # The add-on sets REPLY to the command line to run for this file.
+        _movement_file_click "$click_path" || return 0
+        BUFFER=$REPLY
+    else
+        return 0
+    fi
     zle .accept-line
 }
 

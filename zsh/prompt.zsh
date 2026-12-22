@@ -18,6 +18,8 @@ POWERLEVEL9K_ICON_PADDING=none
 POWERLEVEL9K_DIR_VISUAL_IDENTIFIER_EXPANSION='${P9K_VISUAL_IDENTIFIER} ${_movement_parent_icon-↑}'
 
 source "${${(%):-%x}:A:h:h}/movement/prompt-mouse.zsh"
+# Clicking a file name in a listing opens it in Yazi.
+source "${${(%):-%x}:A:h:h}/yazi/peek/peek.zsh"
 
 function _movement_clear_prompt_listing() {
     unset _movement_prompt_listing _movement_click_paths _movement_click_rows _movement_prompt_columns _movement_prompt_lines
