@@ -13,6 +13,8 @@ POWERLEVEL9K_PROMPT_ADD_NEWLINE=true
 POWERLEVEL9K_MULTILINE_FIRST_PROMPT_PREFIX="%F{green}┌─%f"
 POWERLEVEL9K_MULTILINE_LAST_PROMPT_PREFIX='${_movement_prompt_listing}%F{green}└─➤ %f'
 POWERLEVEL9K_DIR_BOLD=true
+# FiraCode Nerd Font Mono draws icons one cell wide, so skip p10k's padding space after them.
+POWERLEVEL9K_ICON_PADDING=none
 POWERLEVEL9K_DIR_VISUAL_IDENTIFIER_EXPANSION='${P9K_VISUAL_IDENTIFIER} ${_movement_parent_icon-↑}'
 
 source "${${(%):-%x}:A:h:h}/movement/prompt-mouse.zsh"
